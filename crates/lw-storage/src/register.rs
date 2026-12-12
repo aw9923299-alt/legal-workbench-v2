@@ -1,3 +1,4 @@
+pub(crate) const CARDS_CTE: &str = "WITH cards AS (SELECT p.id,p.rowid k,CASE WHEN c.state='unknown' THEN '3' WHEN c.state='accepted' THEN '4' WHEN c.state='not_sent' OR r.decision IN ('needs_information','rejected') THEN '2' WHEN p.purpose='internal' AND r.id IS NULL THEN '0' WHEN p.purpose='external' THEN '1' ELSE '5' END bucket FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN legal_matters m ON m.id=e.matter_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE m.owner='self' AND (?1='' OR e.matter_id=?1) AND (?2='' OR p.rowid<CAST(?2 AS INTEGER)))";
 use super::{Error, Result, Store, Vault, cases, dispatch, knowledge, ledger, work};
 use lw_kernel::*;
 use sqlx::{Connection, Row, SqliteConnection as Db};
@@ -130,7 +131,14 @@ impl Store {
     }
     pub async fn list_reviews(&self, matter: &str, bucket: &str, cursor: &str) -> Result<Report> {
         let mut t = self.readers.begin().await?;
-        let rows:Vec<(String,i64)>=sqlx::query_as("WITH cards AS (SELECT p.id,p.rowid k,CASE WHEN c.state='unknown' THEN '3' WHEN c.state='accepted' THEN '4' WHEN c.state='not_sent' OR r.decision IN ('needs_information','rejected') THEN '2' WHEN p.purpose='internal' AND r.id IS NULL THEN '0' WHEN p.purpose='external' THEN '1' ELSE '5' END bucket FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN legal_matters m ON m.id=e.matter_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE m.owner='self' AND (?1='' OR e.matter_id=?1) AND (?2='' OR p.rowid<CAST(?2 AS INTEGER))) SELECT id,k FROM cards WHERE ?3='' OR bucket=?3 ORDER BY k DESC LIMIT 21").bind(matter).bind(cursor).bind(bucket).fetch_all(&mut *t).await?;
+        let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+            "{CARDS_CTE} SELECT id,k FROM cards WHERE ?3='' OR bucket=?3 ORDER BY k DESC LIMIT 21"
+        ))
+        .bind(matter)
+        .bind(cursor)
+        .bind(bucket)
+        .fetch_all(&mut *t)
+        .await?;
         let mut items = vec![];
         for (id, _) in rows.iter().take(20) {
             items.push(dispatch::card(&mut t, id).await?)

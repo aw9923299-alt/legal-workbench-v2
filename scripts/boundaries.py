@@ -85,11 +85,18 @@ require(hashlib.sha256((ROOT/"crates/lw-storage/migrations/0004_m3_reviews_dispa
 m4=(ROOT/"crates/lw-storage/migrations/0005_m4_redline_backup_and_checkpoints.sql").read_text()
 require("PRAGMA user_version = 5" in m4 and m4.count("CREATE TABLE ")==m4.count(") STRICT;")==4,"M4 schema")
 require(hashlib.sha256((ROOT/"crates/lw-storage/migrations/0005_m4_redline_backup_and_checkpoints.sql").read_bytes()).hexdigest()=="0c7b21ec74849b8b7e30e356dcd6996d607d5cf81b8837f3dc4329509abde9bb","M4 migration changed")
+frozen_m5a = {'0006': 'e691a9bbf3d3d168ee8d61a63ffef9fe32641346d31711f78e4be032363beedc',
+    '0007': 'be11b5afec4d9ef64a3d0a0bca46902706f02d13cfb06a24c65bde96a1d20d9f',
+    '0008': 'bb7ea314ea8c5f552e99773d47244e0238bf4d64a9fa8a79fca6d179a0eb4c3c',
+    '0009': '33732d2df9c72311a8ad909cfc8729503c255a1785d3b33ba5ae9e4ee78224cb',
+    '0010': 'befe5d6d66517b9f17e0ba58b8b5ad95f378c6dbfb577232be8605634d26ad72'}
 steps = sorted((ROOT / "crates/lw-storage/migrations").glob("00*.sql"))
 require([int(path.name[:4]) for path in steps] == list(range(1,11)), "expected consecutive migrations 0001–0010")
 for path in steps:
     n=int(path.name[:4])
+    if 6 <= n <= 10:
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == frozen_m5a[path.name[:4]], f"{path.name} changed")
     if n>5:
         sql=path.read_text()
         require(f"PRAGMA user_version = {n};" in sql and sql.count("CREATE TABLE ")==sql.count(") STRICT;"),path.name)
-print("Workspace boundaries, M0–M4 pins, 15 fixture hashes, RFC and STRICT migrations through M5 v10 verified.")
+print("Workspace boundaries, M0–M5A pins, 15 fixture hashes, RFC and STRICT migrations through M5 v10 verified.")

@@ -326,7 +326,7 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
             return Err(Error::Input);
         }
         let m = resolve(c, s, Some(&matter)).await?;
-        let b = (m.identity, m.generation as u64, m.fence as u64);
+        let b = (m.identity.clone(), m.generation as u64, m.fence as u64);
         if result.binding.as_ref().is_some_and(|old| old != &b) || !Policy::safe_text(&m.body) {
             return Err(Error::Denied);
         }
@@ -342,7 +342,7 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
         result.coverage.push(lw_kernel::Coverage {
             key: key.clone(),
             parent_key: None,
-            name: s.message.clone(),
+            name:sqlx::query_scalar("SELECT coalesce(nullif(display_name,''),'飞书会话') FROM sync_scopes WHERE scope_id=? AND identity_id=?").bind(&s.scope).bind(m.identity).fetch_one(&mut *c).await?,
             message: Some(s.clone()),
             summary: m.body.chars().take(120).collect(),
             total: 1,

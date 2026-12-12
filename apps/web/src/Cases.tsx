@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react'
+import {leave,useDirty} from './Desktop'
+import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
 import {commands, type FilePick,type CaseInfo,type Case_Serialize as Case,type CaseFile_Serialize as CaseFile,type Segment} from './bindings'
 
@@ -9,6 +10,9 @@ export function caseLabel(c:Case){
 }
 export function CaseEditor({item,done}:{item?:Case,done:(id:string)=>Promise<void>}){
  const [info,update]=useState<CaseInfo>(),[saving,save]=useState(false),[error,fail]=useState('')
+ const initial=item?{...item.info,source_channel:item.info.source_channel||'local'}:blank
+ const dirty=!!info&&JSON.stringify(info)!==JSON.stringify(initial)
+ useDirty(dirty)
  const set=(key:keyof CaseInfo,value:string)=>info&&update({...info,[key]:value})
  async function submit(){
   if(!info||saving)return
@@ -22,7 +26,7 @@ export function CaseEditor({item,done}:{item?:Case,done:(id:string)=>Promise<voi
  const fields=[['title','事项名称'],['requester','业务方'],['counterparty','相对方'],['category','事项类别']] as const
  return <><Button type={item?'default':'primary'} onClick={()=>{fail('');update(item?{...item.info,source_channel:item.info.source_channel||'local'}:blank)}}>{item?'编辑资料':'新建事项'}</Button>
  <Modal open={!!info} title={item?'编辑事项资料':'新建事项'} okText="保存事项" confirmLoading={saving} okButtonProps={{disabled:!info?.title.trim()||new TextEncoder().encode(info.title).length>256}} onOk={submit}
- maskClosable={false} onCancel={()=>{if(!saving)update(undefined)}}>
+ maskClosable={false} onCancel={()=>{if(!saving)leave(()=>update(undefined),dirty)}}>
  {info&&<div className="fields">
  {error&&<Alert type="error" message={error}/>}
  {fields.map(([key,name])=><label key={key}>{name}{key==='title'?'（必填）':''}<Input autoFocus={key==='title'} aria-label={name} value={info[key]} onChange={e=>set(key,e.target.value)}/></label>)}
@@ -31,7 +35,7 @@ export function CaseEditor({item,done}:{item?:Case,done:(id:string)=>Promise<voi
  <label>事项摘要<Input.TextArea rows={3} value={info.summary} onChange={e=>set('summary',e.target.value)}/></label>
  </div>}</Modal></>
 }
-export function Files({item,files,done,picks,pick}:{picks:FilePick[],pick:(p:FilePick[])=>void,item:Case,files:CaseFile[],done:()=>Promise<void>}){
+export function Files({item,files,done,picks,pick,children}:{children?:ReactNode,picks:FilePick[],pick:(p:FilePick[])=>void,item:Case,files:CaseFile[],done:()=>Promise<void>}){
  const [selected,select]=useState<Awaited<ReturnType<typeof commands.chooseFile>>>()
  const [series,setSeries]=useState(''),[busy,lock]=useState(false),[error,fail]=useState(''),[view,show]=useState<CaseFile>(),[parts,setParts]=useState<Segment[]>([])
  useEffect(()=>{
@@ -54,7 +58,7 @@ export function Files({item,files,done,picks,pick}:{picks:FilePick[],pick:(p:Fil
   }catch{fail('无法读取原件，请重新打开。')}finally{lock(false)}
  }
  const versions=files.filter((f,i)=>files.findIndex(x=>x.series_id===f.series_id)===i)
- return <section><div className="heading"><h2>案卷原件</h2>{item.state==='open'&&<Button loading={busy} onClick={()=>commands.chooseFile().then(f=>{if(f){select(f);fail('')}}).catch(()=>fail('无法打开文件选择器。'))}>选择原件</Button>}</div>
+ return <section><div className="heading"><h2>案卷原件</h2><div className="bar">{children}{item.state==='open'&&<Button loading={busy} onClick={()=>commands.chooseFile().then(f=>{if(f){select(f);fail('')}}).catch(()=>fail('无法打开文件选择器。'))}>选择原件</Button>}</div></div>
  <small>可拖入单个 DOCX、PDF 或图片。默认仅保存在本案，分析需另行授权。</small>
  {error&&<Alert type="error" message={error}/>}
  {files.map(f=><div className="row" key={f.file_id}><div><Tag>V{f.version_no}</Tag>{f.filename}<small>{f.segment_count} 段 · {f.analysis_authorized?'已授权':'未授权分析'}</small></div><Button disabled={busy} onClick={()=>read(f)}>查看原文</Button>

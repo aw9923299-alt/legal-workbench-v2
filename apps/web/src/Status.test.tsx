@@ -12,7 +12,7 @@ vi.mock('./bindings', () => ({ commands: {
  } }));
 // jsdom has no pseudo-element layout. Keep its real style resolution for elements.
 const getStyle=window.getComputedStyle.bind(window);
-const desk={cases:[{id:'case',title:'合成案',info:{title:'合成案',source_channel:'local',counterparty:'',requester:'',summary:'',category:'',risk_level:''},intake_at:null,updated_at:null,version:1,state:'open',progress:'初始',next:'',due:null}],reviews:[],proposals:[],api:false};
+const desk={cases:[{id:'case',title:'合成案',info:{title:'合成案',source_channel:'local',counterparty:'',requester:'',summary:'',category:'',risk_level:''},intake_at:null,updated_at:null,version:1,state:'open',progress:'初始',next:'',due:null}],reviews:[],proposals:[],api:false,inbox_counts:[],review_counts:[]};
 const baseline:typeof commands.work=async w=>w==='desk'?{desk}:{inbox:{items:[],next:''}};
 beforeEach(() => {
   vi.mocked(commands.work).mockImplementation(baseline);
@@ -309,4 +309,11 @@ test('checkpoint divergence stays visible without reporting success',async()=>{
   fireEvent.click(screen.getByText('核验外部账本'))
   expect((await screen.findAllByText(/账本与外部签名不一致/)).length).toBeGreaterThan(0)
   expect(screen.queryByText(/个检查点/)).toBeNull()
+})
+test('Shanghai midnight and error classes do not depend on the device clock',async()=>{
+ const {fmt,shanghai,fatal}=await import('./Desktop')
+ expect(fmt(shanghai('2026-12-13T00:00'))).toBe('2026-12-13 00:00')
+ expect(shanghai('2026-12-13T00:00')).toBe(String(Date.UTC(2026,11,12,16)))
+ expect(['timeout','ticket_expired','input','protocol','14031'].map(fatal)).toEqual(Array(5).fill(undefined))
+ expect(fatal(403)).toBe('denied')
 })

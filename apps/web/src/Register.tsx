@@ -1,6 +1,8 @@
 import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Input,Select,Tag} from 'antd'
 import {commands,type CaseFilter,type Case_Serialize as Case,type Register,type Card_Serialize as Card} from './bindings'
+import {Empty} from 'antd'
+import {CalendarField} from './Desktop'
 import {fmt} from './Lifecycle'
 
 export const emptyFilter:CaseFilter={query:'',state:'',risk:'',category:'',start:'',end:''}
@@ -37,8 +39,8 @@ export function CaseBrowser({open,visible,fallback}:{open:(id:string)=>void,visi
  <Select aria-label="筛选状态" options={Array.from(states,([value,label])=>({value,label}))} value={form.state} onChange={state=>set({...form,state})}/>
  </div>
  <div className="bar"><span>受理日期（上海）</span>
- <Input className="date" aria-label="受理起日" type="date" value={form.start} onChange={e=>set({...form,start:e.target.value})}/>
- <Input className="date" aria-label="受理止日" type="date" value={form.end} onChange={e=>set({...form,end:e.target.value})}/>
+ <CalendarField label="受理起日" value={form.start} change={start=>set({...form,start})}/>
+ <CalendarField label="受理止日" value={form.end} change={end=>set({...form,end})}/>
  <Button type="primary" disabled={busy} onClick={search}>检索案卷</Button>
  <Button onClick={()=>{set(emptyFilter);apply(emptyFilter);page(['']);report(undefined)}}>重置</Button></div>
  <div className="bar">
@@ -52,7 +54,7 @@ export function CaseBrowser({open,visible,fallback}:{open:(id:string)=>void,visi
  {!rows.length&&!busy&&<p className="time">暂无事项。点击上方「新建事项」或调整筛选。</p>}
  {rows.map(c=><button className="line" key={c.id} onClick={()=>open(c.id)}><div><b>{c.title}</b>
  <small>{[c.info.counterparty,c.info.requester,c.info.category,c.info.risk_level].filter(Boolean).join(' · ')}</small><small>{[c.progress||'待跟进',c.next||'待定下一步'].map(s=>s.length>80?s.slice(0,80)+'…':s).join(' · ')}</small>
- </div><Tag>{states.get(c.state)}</Tag>{c.due&&fmt(c.due)}</button>)}
+ </div><Tag>{states.get(c.state)}</Tag>{c.due&&"硬期 "+fmt(c.due)}</button>)}
  <div className="bar"><Button disabled={busy||stack.length===1} onClick={()=>page(stack.slice(0,-1))}>上一页事项</Button>第 {stack.length} 页<Button disabled={busy||!next} onClick={()=>page([...stack,next])}>下一页事项</Button></div></section>
 }
 export function Reviews({matter='',bucket='',fallback,render,empty}:{matter?:string,bucket?:string,fallback:Card[],render:(items:Card[])=>ReactNode,empty:string}){
@@ -63,6 +65,6 @@ export function Reviews({matter='',bucket='',fallback,render,empty}:{matter?:str
   return ()=>{live=false}
  },[matter,bucket,pages,fallback])
  const items=rows??fallback
- return <>{error&&<Alert type="error" message="复核列表更新失败，请刷新核对。"/>}{render(items)}{!items.length&&<p className="time">{empty}</p>}
+ return <>{error&&<Alert type="error" message="复核列表更新失败，请刷新核对。"/>}{render(items)}{!items.length&&<Empty className="review-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty+"，可切换上方分组查看其他记录。"}/>}
  {pages.length>1&&<Button onClick={()=>set(pages.slice(0,-1))}>上一页复核</Button>}{next&&<Button onClick={()=>set([...pages,next])}>下一页复核</Button>}</>
 }

@@ -146,7 +146,7 @@ value!(Register {
     unanswered: u32,
     unknown: u32
 });
-value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool});
+value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool,inbox_counts:Vec<(String,u32)>,review_counts:Vec<(String,u32)>});
 value!(Dossier{item:Option<Case>,files:Vec<CaseFile>,actions:Vec<ActionItem>,letters:Vec<Letter>});
 value!(Packet{successor:bool,dispatched_at:Option<String>,auth_method:Option<String>,archive:bool,copy:Option<DeliveryCopy>,card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
 value!(ManualTarget {

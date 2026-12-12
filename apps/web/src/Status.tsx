@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Spin, Tag } from 'antd';
+import {fmt} from './Desktop'
 import { Workbench } from './Workbench';
 import { commands, type Fault as ApiFault } from './bindings';
 
@@ -7,7 +8,7 @@ async function inspect() {
   const [health, vault, ledger] = await Promise.all([
     commands.health(), commands.vault(), commands.ledger(),
   ]);
-  return { health, vault, ledger, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) };
+  return { health, vault, ledger, time: fmt(Date.now()) };
 }
 type State = { kind: 'loading' } | { kind: 'error', fault: Fault } |
   ({ kind: 'ready' } & Awaited<ReturnType<typeof inspect>>);

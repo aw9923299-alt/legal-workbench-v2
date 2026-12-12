@@ -427,6 +427,8 @@ export type Desk_Deserialize = {
 	reviews: Card_Deserialize[],
 	proposals: Proposal[],
 	api: boolean,
+	inbox_counts: ([string, number])[],
+	review_counts: ([string, number])[],
 };
 
 export type Desk_Serialize = {
@@ -434,6 +436,8 @@ export type Desk_Serialize = {
 	reviews: Card_Serialize[],
 	proposals: Proposal[],
 	api: boolean,
+	inbox_counts: ([string, number])[],
+	review_counts: ([string, number])[],
 };
 
 export type Detail = Detail_Serialize | Detail_Deserialize;

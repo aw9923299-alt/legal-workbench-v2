@@ -1,3 +1,4 @@
+pub(crate) const INBOX_CTE: &str = "WITH inbox AS (SELECT mc.*,coalesce(t.status,CASE WHEN EXISTS(SELECT 1 FROM message_attachments a WHERE a.identity_id=mc.identity_id AND a.message_id=mc.message_id AND a.revision=mc.revision AND download_state!='ready') THEN 'attention' ELSE 'pending' END) bucket,printf('%020d',mc.source_time)||':'||mc.scope_id||':'||mc.message_id AS k FROM message_content mc JOIN sync_scopes sc USING(scope_id,identity_id) JOIN identities i USING(identity_id) JOIN messages r USING(identity_id,message_id,revision) LEFT JOIN triage t USING(identity_id,message_id,revision) WHERE i.state='active' AND sc.state='allowed' AND r.recalled_at IS NULL AND mc.revision=(SELECT max(revision) FROM messages v WHERE v.identity_id=mc.identity_id AND v.message_id=mc.message_id) AND NOT EXISTS(SELECT 1 FROM message_tombstones b WHERE b.identity_id=mc.identity_id AND b.message_id IN(mc.message_id,mc.root_id,mc.parent_id)))";
 use super::{Error, Result, Store, access::resolve, dispatch, ledger};
 use lw_kernel::*;
 use serde_json::json;
@@ -149,11 +150,24 @@ impl Store {
             reviews: dispatch::cards(&mut t, None).await?,
             proposals,
             api,
+            inbox_counts: sqlx::query_as(&format!(
+                "{INBOX_CTE} SELECT bucket,count(*) FROM inbox GROUP BY bucket"
+            ))
+            .fetch_all(&mut *t)
+            .await?,
+            review_counts: sqlx::query_as(&format!(
+                "{} SELECT bucket,count(*) FROM cards GROUP BY bucket",
+                super::register::CARDS_CTE
+            ))
+            .bind("")
+            .bind("")
+            .fetch_all(&mut *t)
+            .await?,
         })
     }
     pub async fn inbox(&self, filter: &str, cursor: &str, now: i64) -> Result<Report> {
         let mut t = self.readers.begin().await?;
-        let rows=sqlx::query("WITH inbox AS (SELECT mc.*,coalesce(t.status,CASE WHEN EXISTS(SELECT 1 FROM message_attachments a WHERE a.identity_id=mc.identity_id AND a.message_id=mc.message_id AND a.revision=mc.revision AND download_state!='ready') THEN 'attention' ELSE 'pending' END) bucket,printf('%020d',mc.source_time)||':'||mc.scope_id||':'||mc.message_id AS k FROM message_content mc JOIN sync_scopes sc USING(scope_id,identity_id) JOIN identities i USING(identity_id) JOIN messages r USING(identity_id,message_id,revision) LEFT JOIN triage t USING(identity_id,message_id,revision) WHERE i.state='active' AND sc.state='allowed' AND r.recalled_at IS NULL AND mc.revision=(SELECT max(revision) FROM messages v WHERE v.identity_id=mc.identity_id AND v.message_id=mc.message_id) AND NOT EXISTS(SELECT 1 FROM message_tombstones b WHERE b.identity_id=mc.identity_id AND b.message_id IN(mc.message_id,mc.root_id,mc.parent_id))) SELECT * FROM inbox WHERE (?1='' OR bucket=?1) AND (?2='' OR k<?2) ORDER BY k DESC LIMIT 21").bind(filter).bind(cursor).fetch_all(&mut *t).await?;
+        let rows=sqlx::query(&format!("{INBOX_CTE} SELECT * FROM inbox WHERE (?1='' OR bucket=?1) AND (?2='' OR k<?2) ORDER BY k DESC LIMIT 21")).bind(filter).bind(cursor).fetch_all(&mut *t).await?;
         let mut next = if rows.len() > 20 {
             rows[19].try_get("k")?
         } else {

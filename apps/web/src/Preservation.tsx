@@ -1,3 +1,4 @@
+import {leave,useDirty} from './Desktop'
 import {useState, type ReactNode} from 'react'
 import {Alert, Button, Modal, Card, Drawer, Input, Select, Tag} from 'antd'
 import {FileWordOutlined} from '@ant-design/icons'
@@ -19,6 +20,8 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  const [hits,locate]=useState<{[index:number]:ParagraphHit[]}>({})
  const [result,report]=useState<RedlineResult>()
  const [parts,read]=useState<Segment[]>([]),[selectedText,selectText]=useState('')
+ const dirty=open&&!result&&!!(author||edits.some(e=>e.expected||e.replacement||e.comment))
+ useDirty(dirty)
  const local=files.filter(f=>/\.docx$/i.test(f.filename))
  const [history,historySet]=useState<CaseExport[]>([]),[saved,setSaved]=useState('')
  async function exportsForCase(){
@@ -69,13 +72,16 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  }
  return <>
    <Button icon={<FileWordOutlined/>} onClick={start} disabled={busy}>导出 Word 红线稿</Button>
-   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={()=>{if(!result&&edits.some(e=>e.expected||e.comment||e.replacement))Modal.confirm({title:"关闭并暂存当前修改？",content:"仅在本案抽屉内保留，切换事项或退出应用会清空。",okText:"暂存并关闭",cancelText:"继续修改",onOk:()=>show(false)});else show(false)}}>
+   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={()=>leave(()=>show(false),dirty)}
+    styles={{footer:{background:'#fff',borderTop:'1px solid #d8dee8'},body:{overflowY:'auto'}}}
+    footer={doc&&(     <div className="bar redline-summary"><span>已填妥 {edits.filter(valid).length} / {edits.length} 处</span><Button disabled={busy||edits.length>=100} onClick={()=>{set([...edits,blank()]);report(undefined)}}>添加修改</Button>
+      <Button type="primary" loading={busy} disabled={!author.trim()||!edits.every(valid)} onClick={()=>act(submit)}>生成只读副本</Button></div>)}>
     <div className="fields preservation">{errors}
      <p className="time">保留对方修订与批注。仅生成只读副本和对照表，不会发送文件。</p>
      {!busy&&!docs.length&&!local.length&&<Alert type="info" message="请在案卷中挂载 DOCX 或选择知识库原件。"/>}
      <label>合同原件<Select aria-label="合同原件" placeholder="选择已导入的合同" showSearch optionFilterProp="label" disabled={busy}
        options={[...local.map(f=>({value:f.file_id,label:"案卷 · "+f.filename+" · V"+f.version_no})),...docs.map(v=>({value:v.meta.version_id,label:v.source_filename+' · 第 '+v.revision+' 版'+(v.superseded?'（已替代）':'')}))]}
-       value={id||undefined} onChange={v=>{pick(v);reset()}}/></label>
+       value={id||undefined} onChange={v=>leave(()=>{pick(v);reset()},dirty)}/></label>
      {!!history.length&&<details><summary>历次红线稿 · {history.length}</summary>{history.map(h=><div key={h.export_id}>{h.name} · {files.find(f=>f.file_id===h.case_file_id)?.filename||"知识库"} · 跳过 {h.skipped} 处{download(h.export_id,h.name)}</div>)}</details>}
      {doc&&<><details><summary>核对原件摘要</summary><code>{doc.blob_hash}</code></details>
      <label>法务作者<Input aria-label="法务作者" disabled={busy} value={author} maxLength={64} onChange={e=>{sign(e.target.value);report(undefined)}}/></label>
@@ -103,7 +109,7 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
         <label>段落号<Input aria-label="段落号" type="number" min={1} max={25000} value={e.paragraph_index<0?'':e.paragraph_index+1} disabled
           onChange={ev=>change(i,{paragraph_index:Math.max(0,Number(ev.target.value)-1),clause_path:''})}/></label>
        </div>
-       {(hits[i]?.length??0)>1&&<Alert type={e.paragraph_index<0?"warning":"info"} message={e.paragraph_index<0?"命中多段，请对照上下文点击唯一段落。":"已选第 "+(e.paragraph_index+1)+" 段，请核对下方高亮原文。"}/>}
+       {(hits[i]?.length??0)>1&&<Alert className="chosen" type={e.paragraph_index<0?"warning":"info"} message={e.paragraph_index<0?"命中多段，请对照上下文点击唯一段落。":"已选第 "+(e.paragraph_index+1)+" 段，请核对下方高亮原文。"}/>}
        {hits[i]?.length===0&&<Alert type="warning" message="未找到原文，请核对文字及标点。"/>}
        {hits[i]?.map(h=><button className="paragraph-hit" type="button" disabled={busy} key={h.paragraph_index} aria-pressed={h.paragraph_index===e.paragraph_index}
          onClick={()=>change(i,{paragraph_index:h.paragraph_index,clause_path:h.clause_path})}>第 {h.paragraph_index+1} 段 · {h.clause_path}<br/>{h.excerpt}</button>)}
@@ -111,8 +117,7 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
        <label>批注理由<Input.TextArea rows={3} aria-label="批注理由" disabled={busy} value={e.comment} onChange={ev=>change(i,{comment:ev.target.value})}/></label>
       </div>
      </Card>)}
-     <div className="bar redline-summary"><span>已填妥 {edits.filter(valid).length} / {edits.length} 处</span><Button disabled={busy||edits.length>=100} onClick={()=>{set([...edits,blank()]);report(undefined)}}>添加修改</Button>
-      <Button type="primary" loading={busy} disabled={!author.trim()||!edits.every(valid)} onClick={()=>act(submit)}>生成只读副本</Button></div></>}
+</>}
      {result&&<div role="status">
       <Alert showIcon type={result.skipped_edits.length?'warning':'success'} message={'已写入 '+result.applied+' 处，跳过 '+result.skipped_edits.length+' 处'}
        description={result.skipped_edits.map(s=><div key={s.index}>修改 {s.index+1} · {s.reason}</div>)}/>

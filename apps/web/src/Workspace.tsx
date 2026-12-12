@@ -1,3 +1,4 @@
+import {CalendarField,fatal} from './Desktop'
 import { useEffect,useRef, useState, type ReactNode } from 'react';
 import type {Impact, PageImage, Hit_Serialize as Hit} from './bindings';
 import type { BatchItem as ImportedFile,Preview, SourceRef,SourceRange,Segment,FilePick } from './bindings';
@@ -58,8 +59,8 @@ function Review({v,save,busy}:{v:Version,save:(m:Metadata)=>void,busy:boolean}) 
       onChange={role=>change({role,pool:'pending_lead'})}/></label>
     <label>效力池<Select aria-label="效力池" value={m.pool} options={options(pools).map(o=>({...o,disabled:o.value==='verified_current'&&m.role!=='formal'}))}
       onChange={pool=>change({pool})}/></label>
-    <label>生效日<Input type="date" value={m.valid_from??''} onChange={e=>change({valid_from:e.target.value||null})}/></label>
-    <label>失效日（当天起不再适用）<Input type="date" value={m.valid_until??''} onChange={e=>change({valid_until:e.target.value||null})}/></label>
+    <label>生效日<CalendarField label="生效日" value={m.valid_from??''} change={v=>change({valid_from:v||null})}/></label>
+    <label>失效日（当天起不再适用）<CalendarField label="失效日" value={m.valid_until??''} change={v=>change({valid_until:v||null})}/></label>
     <label>替代的旧版编号（可跨文件名）<Input disabled={!!v.meta.supersedes_version_id} value={m.supersedes_version_id??''} onChange={e=>change({supersedes_version_id:e.target.value.trim()||null})}/></label>
     <Checkbox checked={m.restricted} onChange={e=>change({restricted:e.target.checked})}>专案保密，禁止进入模型上下文</Checkbox>
     <label>核验人<Input value={m.verified_by??''} onChange={e=>change({verified_by:e.target.value||null})}/></label>
@@ -129,8 +130,8 @@ export function EvidenceDrawer({hit,excerpt,page,close}:{hit?:Hit,excerpt?:Excer
 
  {page&&<PageView page={page}/>}</Drawer>
 }
-export function Workspace({library,live,messages,disconnect,matter='',matterId,selected=[],picks=[],updateMessages,updatePicks,onOpen,refresh}:{
-  library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],picks?:FilePick[],updateMessages?:(q:SourceRef[])=>void,updatePicks?:(q:FilePick[])=>void,onOpen:(id:string)=>void,refresh:()=>Promise<void>
+export function Workspace({importing,closeImport,library,live,messages,disconnect,matter='',matterId,selected=[],picks=[],updateMessages,updatePicks,onOpen,refresh}:{
+  importing?:boolean,closeImport?:()=>void,library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],picks?:FilePick[],updateMessages?:(q:SourceRef[])=>void,updatePicks?:(q:FilePick[])=>void,onOpen:(id:string)=>void,refresh:()=>Promise<void>
 }) {
  const [counts,total]=useState<[string,number][]>([])
  const [dir,choose]=useState(''),[folders,dirs]=useState<string[]>([]),[entries,files]=useState<string[]>([]),[results,done]=useState<ImportedFile[]>([])
@@ -181,10 +182,9 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
     try { await task(); }
     catch(e) {
       if(typeof e==="object"&&e&&"ambiguous" in e){setError("存在同名事项，请从案卷进入后分析。");return}
-      const fault=typeof e==='string'&&Object.hasOwn(messages,e)?e as Fault:'unavailable';
-      if(fault==='unavailable')setDetail(undefined);
-      if (['denied','protocol'].includes(fault)) disconnect(fault);
-      else setError(messages[fault]);
+      const critical=fatal(e)
+      if(critical)disconnect(critical)
+      else setError(messages[String(e) as Fault]||'操作未确认，已保留输入。请稍后重试。')
     } finally { pending.current=false;setBusy(false); }
   }
   async function list(next:string|null=null,selectedGroup=group) {
@@ -204,18 +204,36 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
   const alert=error&&<Alert type="error" showIcon message={error}/>;
   const visible=versions
   const knowledge=<div className="panel">
+    <h2>检索原文</h2>
+    <div className="bar">
+      <Input aria-label="检索词" placeholder="条款号或关键词" value={query} onChange={e=>{setQuery(e.target.value);setMatches(undefined)}}/>
+      <CalendarField label="历史适用日" value={date} change={v=>{setDate(v);setMatches(undefined)}}/>
+      <Button type="primary" disabled={busy||!query.trim()} onClick={()=>act(async()=>setMatches(await commands.searchKnowledge({query,historical_as_of:date||null,token_budget:4096})))}>检索</Button>
+    </div>
+    <p className="time">{date?'历史适用日 · '+date+'，同时列出现行结果':'留空日期仅查现行依据与待核线索'}</p>
+    {matches&&(['verified_current','pending_leads','historical_matches'] as const).map((k,i)=>
+      k==='historical_matches'&&!matches.historical_as_of?null:<div key={k}>
+      <h3>{['现行正式依据','待核线索 · 仅供提示','历史回查 · 不作当前依据'][i]} · {matches[k].length}</h3>
+      {matches[k].map(h=><div className="hit" key={h.chunk_id}><StateTag v={h.version}/>
+        <strong>{location(h.version.title,h.clause_path)}</strong>
+        <p className="time">有效期 {h.version.meta.valid_from||'未定'} 至 {h.version.meta.valid_until||'未定'} · 原文 {h.byte_start}–{h.byte_end} 字节 · {h.sources.length} 个来源</p>
+        <Highlight text={h.text_content} spans={h.highlights}/><Button type="link" onClick={()=>act(async()=>{setPage(await pageFor(h.chunk_id));setHit(h)})}>核验原段</Button></div>)}</div>)}
+<h2>资料库</h2>
     <div className="bar">{['现行有效','待核资料','模板','内部先例','历史废止'].map(g=><Button key={g} type={group===g?'primary':'text'} disabled={busy} onClick={()=>{setGroup(g);void act(()=>list(null,g))}}><span>{g}</span><span className="group-count">{counts.find(([label])=>g===label)?.[1]||0}</span></Button>)}</div>
+    <Button size="small" onClick={()=>act(list)}>刷新列表</Button>
+    <Drawer open={importing} width={530} title="导入资料" onClose={closeImport}>{alert}
     <p className="time">将 MD、TXT、DOCX、PDF、PNG、JPG 或 HEIC 放入 vault/workspace/dropzone/，输入完整文件名。新版本默认待核。</p>
     <div className="bar">
       <Input aria-label="文件名" value={file} onChange={e=>setFile(e.target.value)} placeholder="例如 01-合作与采购合同审查规范.md"/>
       <Button type="primary" disabled={!file.trim()||busy} onClick={()=>act(()=>changed(commands.importDropzoneFile(file)))}>导入文件</Button>
-      <Button disabled={busy} onClick={()=>act(list)}>刷新列表</Button>
+
     </div>
     <details><summary>批量导入目录</summary><p>选择 dropzone 下的一级目录，预览后按文件导入。不递归，单件失败可重试。</p>
     <div className="bar"><Button onClick={()=>act(()=>previewDir(''))}>列出目录</Button>
     <Select aria-label="知识目录" value={dir||undefined} placeholder="选择目录" options={folders.map(value=>({value,label:value}))} onChange={sub=>{choose(sub);done([]);files([]);void act(()=>previewDir(sub))}}/>
     <Button disabled={!dir||!entries.length||busy} onClick={()=>act(async()=>{done(await commands.importDir(dir));await list()})}>确认导入 {entries.length} 件</Button></div>
-    {results.length?results.map(r=><p key={r.filename}>{r.filename} · {r.error?'未导入，检查格式或权限后重试':'已入库'}</p>):entries.map(s=><p key={s}>{s}</p>)}</details>
+    {results.length?results.map(r=><p key={r.filename}>{r.filename}　<Tag color={r.error?'error':'success'}>{r.error?'失败':'已入库'}</Tag>{r.error&&'检查格式或权限后重试'}</p>):entries.map(s=><p key={s}>{s}</p>)}</details>
+    </Drawer>
     {change&&<Alert type={change.impacted.length?'warning':'success'} showIcon message={
       <>{change.version.title} · 已保存，关联 {change.impacted.length} 份内部意见
         {change.impacted.map(i=><Button type="link" key={i.artifact_id} onClick={()=>onOpen(i.package_id)}>复核 {i.artifact_id.slice(3,11)}</Button>)}</>}/>}
@@ -231,20 +249,6 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
       <Button disabled={busy||v.superseded} onClick={()=>{setError('');setEdit(v)}}>核验</Button>
     </div>)}</div>
     {cursor&&<Button disabled={busy} onClick={()=>act(()=>list(cursor))}>加载更多版本</Button>}
-    <h2>检索原文</h2>
-    <div className="bar">
-      <Input aria-label="检索词" placeholder="条款号或关键词" value={query} onChange={e=>{setQuery(e.target.value);setMatches(undefined)}}/>
-      <Input className="date" aria-label="历史适用日" type="date" value={date} onChange={e=>{setDate(e.target.value);setMatches(undefined)}}/>
-      <Button type="primary" disabled={busy||!query.trim()} onClick={()=>act(async()=>setMatches(await commands.searchKnowledge({query,historical_as_of:date||null,token_budget:4096})))}>检索</Button>
-    </div>
-    <p className="time">{date?'历史适用日 · '+date+'，同时列出现行结果':'留空日期仅查现行依据与待核线索'}</p>
-    {matches&&(['verified_current','pending_leads','historical_matches'] as const).map((k,i)=>
-      k==='historical_matches'&&!matches.historical_as_of?null:<div key={k}>
-      <h3>{['现行正式依据','待核线索 · 仅供提示','历史回查 · 不作当前依据'][i]} · {matches[k].length}</h3>
-      {matches[k].map(h=><div className="hit" key={h.chunk_id}><StateTag v={h.version}/>
-        <strong>{location(h.version.title,h.clause_path)}</strong>
-        <p className="time">有效期 {h.version.meta.valid_from||'未定'} 至 {h.version.meta.valid_until||'未定'} · 原文 {h.byte_start}–{h.byte_end} 字节 · {h.sources.length} 个来源</p>
-        <Highlight text={h.text_content} spans={h.highlights}/><Button type="link" onClick={()=>act(async()=>{setPage(await pageFor(h.chunk_id));setHit(h)})}>核验原段</Button></div>)}</div>)}
   </div>;
   const opinion=<div className="panel">
     <Alert showIcon type={live?'warning':'info'} message={live?'外部 Codex 已启用。核对清单并确认后才会发送材料。':'离线回放仅匹配冻结样例。核验 01 号制度后可试用「合成演示」和「责任上限」。'}/>
@@ -271,7 +275,7 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
     {!edit&&alert}
     {!library&&busy&&<Alert message="正在核对材料或生成意见，请勿重复提交。"/>}
     <Spin spinning={busy} delay={150}>{library?knowledge:opinion}</Spin>
-    <Modal title="外发材料清单预览" open={!!preview} width={740} okButtonProps={{disabled:!!preview?.blocked||dirty}} destroyOnHidden cancelText="取消" onCancel={()=>setPreview(undefined)}
+    <Modal title="外发材料清单预览" styles={{footer:{borderTop:"1px solid #d8dee8",paddingTop:16}}} open={!!preview} width={740} okButtonProps={{disabled:!!preview?.blocked||dirty}} destroyOnHidden cancelText="取消" onCancel={()=>setPreview(undefined)}
       okText={preview?.live?'确认并发送至 Codex':'确认离线回放'} confirmLoading={busy}
       onOk={()=>act(async()=>{
         if(!preview||preview.blocked||dirty)return;
@@ -289,7 +293,7 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
          const range=r??{key:c.key,start:1,end:c.total,omit:false}
          const missing=c.included?[c.start>1?'1–'+(c.start-1):'',c.end<c.total?(c.end+1)+'–'+c.total:''].filter(Boolean).join('、'):c.total?'1–'+c.total:'未知'
          return <div className="hit" key={c.key}><strong>{c.name}</strong>{c.parent_key&&<small>来自消息 {preview.coverage.find(v=>v.key===c.parent_key)?.name}</small>}
-          {c.message?<p>{c.message.scope} · 修订 {c.message.revision}　{c.summary}</p>:<p>{c.included}/{c.total} 段（{c.total?Math.floor(c.included*100/c.total):0}%）　未覆盖 {missing||'无'}　{c.excluded}</p>}
+          {c.message?<p>飞书来信 · 修订 {c.message.revision}　{c.summary}</p>:<p>{c.included}/{c.total} 段（{c.total?Math.floor(c.included*100/c.total):0}%）　未覆盖 {missing||'无'}　{c.excluded}</p>}
           <div className="bar">
           {c.total>0&&(!c.excluded||c.excluded.includes('预算')||r?.omit)&&<>
           <Button disabled={busy} onClick={()=>act(()=>readSource(c.key))}>逐段检查</Button>
