@@ -1,8 +1,8 @@
 import {Compare} from './Advice'
 import {leave,useDirty} from './Desktop'
 import {useEffect,useState,type ReactNode} from 'react'
-import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
-import {commands, type FilePick,type CaseInfo,type Case_Serialize as Case,type CaseFile_Serialize as CaseFile,type Segment} from './bindings'
+import {Alert,Tabs,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
+import {commands,type IntakePreview, type FilePick,type CaseInfo,type Case_Serialize as Case,type CaseFile_Serialize as CaseFile,type Segment} from './bindings'
 
 const blank:CaseInfo={title:'',source_channel:'local',requester:'',counterparty:'',category:'',risk_level:'',summary:''}
 const channels=new Map([['local','本地'],['wechat','微信'],['email','邮件'],['verbal','口头'],['feishu','飞书']])
@@ -11,27 +11,46 @@ export function caseLabel(c:Case){
 }
 export function CaseEditor({item,done}:{item?:Case,done:(id:string)=>Promise<void>}){
  const [info,update]=useState<CaseInfo>(),[saving,save]=useState(false),[error,fail]=useState('')
+ const [mode,choose]=useState('manual'),[raw,paste]=useState(''),[preview,view]=useState<IntakePreview>()
+ const opened=!!info
+ async function parse(content:string){
+  save(true);fail('');view(undefined)
+  try{
+   const r=await commands.work({preview_intake:{channel:mode,content}})
+   if(typeof r==='object'&&r.intake){view(r.intake);update(r.intake.info)}
+  }catch{fail('未能解析，请检查格式、体积和附件数。邮件限 25 MiB、10 个附件。')}
+  finally{save(false)}
+ }
+ useEffect(()=>{
+  if(!opened||mode!=='email'||saving||preview)return
+  const timer=setInterval(()=>{void commands.droppedFile().then(f=>{if(f)void parse(f[0])}).catch(()=>fail('读取拖放文件失败'))},450)
+  return ()=>clearInterval(timer)
+ },[opened,mode,saving,preview])
  const initial=item?{...item.info,source_channel:item.info.source_channel||'local'}:blank
- const dirty=!!info&&JSON.stringify(info)!==JSON.stringify(initial)
+ const dirty=!!info&&(!!raw||JSON.stringify(info)!==JSON.stringify(initial))
  useDirty(dirty)
  const set=(key:keyof CaseInfo,value:string)=>info&&update({...info,[key]:value})
  async function submit(){
-  if(!info||saving)return
+  if(!info||saving||mode!=='manual'&&!preview)return
   save(true);fail('')
   try{
-   const r=await commands.work(item?{edit_case:{matter_id:item.id,version:item.version,info}}:{create_local_case:info})
+   const r=await commands.work(preview?{confirm_intake:{ticket:preview.ticket,info}}:item?{edit_case:{matter_id:item.id,version:item.version,info}}:{create_local_case:info})
    if(typeof r==='object'&&r.id){update(undefined);await done(r.id)}
-  }catch(e){fail(e==='conflict'?'事项版本已变化，请刷新后再编辑。':'未保存。请检查标题长度、资料和引擎连接。')}
+  }catch(e){view(undefined);fail(e==='conflict'?'事项版本已变化，请刷新后再编辑。':'未保存。请检查标题长度、资料和引擎连接。')}
   finally{save(false)}
  }
  const fields=[['title','事项名称'],['requester','业务方'],['counterparty','相对方'],['category','事项类别']] as const
- return <><Button type={item?'default':'primary'} onClick={()=>{fail('');update(item?{...item.info,source_channel:item.info.source_channel||'local'}:blank)}}>{item?'编辑资料':'新建事项'}</Button>
- <Modal open={!!info} title={item?'编辑事项资料':'新建事项'} okText="保存事项" confirmLoading={saving} okButtonProps={{disabled:!info?.title.trim()||new TextEncoder().encode(info.title).length>256}} onOk={submit}
+ return <><Button type={item?'default':'primary'} onClick={()=>{choose('manual');paste('');view(undefined);fail('');update(item?{...item.info,source_channel:item.info.source_channel||'local'}:blank)}}>{item?'编辑资料':'新建事项'}</Button>
+ <Modal open={!!info} title={item?'编辑事项资料':'新建事项'} okText="保存事项" confirmLoading={saving} okButtonProps={{disabled:mode!=='manual'&&!preview||!info?.title.trim()||new TextEncoder().encode(info.title).length>256}} onOk={submit}
  maskClosable={false} onCancel={()=>{if(!saving)leave(()=>update(undefined),dirty)}}>
  {info&&<div className="fields">
  {error&&<Alert type="error" message={error}/>}
+ {!item&&<><Tabs activeKey={mode} onChange={v=>leave(()=>{choose(v);view(undefined);paste('');update(blank);fail('')},dirty)} items={['manual','wechat','email'].map((key,i)=>({key,label:['手动录入','粘贴微信','导入邮件（.eml）'][i],disabled:saving}))}/>
+ {mode==='wechat'&&<><Input.TextArea aria-label="微信原文" rows={4} value={raw} onChange={e=>{paste(e.target.value);view(undefined)}}/><Button loading={saving} disabled={!raw.trim()||new TextEncoder().encode(raw).length>48000} onClick={()=>parse(raw)}>解析微信记录</Button></>}
+ {mode==='email'&&<Button className="drop" loading={saving} onClick={()=>commands.chooseFile().then(f=>{if(f)void parse(f[0])}).catch(()=>fail('选择失败'))}>选择或拖入邮件 .eml</Button>}
+ {preview&&<Alert type="info" message="核对后再保存，原件默认未授权分析" description={[preview.date,...preview.attachments,...preview.notes].filter(Boolean).join(' · ')}/>}</>}
  {fields.map(([key,name])=><label key={key}>{name}{key==='title'?'（必填）':''}<Input autoFocus={key==='title'} aria-label={name} value={info[key]} onChange={e=>set(key,e.target.value)}/></label>)}
- <label>受理渠道<Select aria-label="受理渠道" options={Array.from(channels,([value,label])=>({value,label}))} value={info.source_channel} onChange={s=>set('source_channel',s)}/></label>
+ <label>受理渠道<Select disabled={!!preview} aria-label="受理渠道" options={Array.from(channels,([value,label])=>({value,label}))} value={info.source_channel} onChange={s=>set('source_channel',s)}/></label>
  <label>风险等级<Select aria-label="风险等级" value={info.risk_level} options={['','低','中','高','重大'].map(value=>({value,label:value||'待评估'}))} onChange={s=>set('risk_level',s)}/></label>
  <label>事项摘要<Input.TextArea rows={3} value={info.summary} onChange={e=>set('summary',e.target.value)}/></label>
  </div>}</Modal></>
@@ -42,7 +61,7 @@ export function Files({item,files,done,picks,pick,children}:{children?:ReactNode
  useEffect(()=>{
   let alive=true
   if(!commands.droppedFile)return
-  const timer=window.setInterval(()=>{if(!busy&&!selected)void commands.droppedFile().then(f=>{if(f&&alive){fail('');select(f)}}).catch(()=>{})},700)
+  const timer=window.setInterval(()=>{if(!busy&&!selected&&!document.querySelector('.ant-modal-content'))void commands.droppedFile().then(f=>{if(f&&alive){fail('');select(f)}}).catch(()=>{})},700)
   return ()=>{alive=false;clearInterval(timer)}
  },[busy,selected])
  async function attach(){

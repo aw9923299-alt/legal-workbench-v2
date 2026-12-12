@@ -95,6 +95,15 @@ impl Store {
         p: &CaseInfo,
         now: i64,
     ) -> Result<Report> {
+        self.save_with_files(edit, p, now, vec![]).await
+    }
+    async fn save_with_files(
+        &self,
+        edit: Option<(&str, u32)>,
+        p: &CaseInfo,
+        now: i64,
+        files: Vec<IncomingFile>,
+    ) -> Result<Report> {
         if p.title.trim().is_empty()
             || p.title.len() > 256
             || p.summary.len() > 8192
@@ -128,6 +137,33 @@ impl Store {
             sha256(&serde_json::to_vec(&(&id, p, version))?),
         )
         .await?;
+        for f in files {
+            let file = random(&mut t).await?;
+            sqlx::query("INSERT OR IGNORE INTO blobs(sha256,byte_size,created_at) VALUES(?,?,?)")
+                .bind(f.hash.as_slice())
+                .bind(f.len)
+                .bind(now)
+                .execute(&mut *t)
+                .await?;
+            sqlx::query("INSERT INTO case_files(file_id,matter_id,series_id,version_no,filename,blob_hash,parser_kind,page_count,segment_count,created_at,source_kind) VALUES(?1,?2,?1,1,?3,?4,?5,?6,?7,?8,?9)")
+ .bind(&file).bind(&id).bind(f.name).bind(f.hash.as_slice()).bind(f.kind).bind(f.pages).bind(f.segments.len() as i64).bind(now).bind(if p.source_channel=="wechat"{"wechat_paste"}else{"email"}).execute(&mut *t).await?;
+            for (i, s) in f.segments.into_iter().enumerate() {
+                sqlx::query("INSERT INTO case_segments VALUES(?,?,?,?)")
+                    .bind(&file)
+                    .bind(i as i64 + 1)
+                    .bind(s.text_content)
+                    .bind(s.locator_json)
+                    .execute(&mut *t)
+                    .await?;
+            }
+            ledger::append(
+                &mut t,
+                now,
+                "case.intake",
+                sha256(&serde_json::to_vec(&(&id, &file, f.hash))?),
+            )
+            .await?;
+        }
         t.commit().await?;
         Ok(Report::Id(id))
     }
@@ -180,21 +216,7 @@ impl Store {
                 })?;
                 let raw = vault.get(hash).map_err(|_| Error::Invalid)?;
                 let b = raw.expose();
-                let (pages, segments) = if lw_parser::visual(&name) {
-                    let p = backend.extract(b, kind == "pdf").map_err(|e| {
-                        Error::Parse(match e {
-                            lw_kernel::VisualError::Encrypted => lw_parser::ParseError::Encrypted,
-                            lw_kernel::VisualError::Limit => lw_parser::ParseError::FileLimit,
-                            _ => lw_parser::ParseError::Invalid,
-                        })
-                    })?;
-                    (Some(p.len() as u32), lw_parser::visual_chunks(&p)?)
-                } else {
-                    (None, lw_parser::parse(&name, b)?.chunks())
-                };
-                if segments.is_empty() {
-                    return Err(Error::Parse(lw_parser::ParseError::Invalid));
-                }
+                let (pages, segments) = extract(&name, b, backend.as_ref())?;
                 Ok((name, hash, b.len() as i64, kind, pages, segments))
             })
             .await
@@ -241,5 +263,72 @@ impl Store {
         .await?;
         t.commit().await?;
         Ok(Report::Id(file))
+    }
+}
+
+struct IncomingFile {
+    name: String,
+    hash: [u8; 32],
+    len: i64,
+    kind: String,
+    pages: Option<u32>,
+    segments: Vec<lw_parser::ParsedChunk>,
+}
+fn extract(
+    name: &str,
+    b: &[u8],
+    backend: &dyn PdfOcrBackend,
+) -> Result<(Option<u32>, Vec<lw_parser::ParsedChunk>)> {
+    let kind = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    let (pages, segments) = if lw_parser::visual(name) {
+        let p = backend.extract(b, kind == "pdf").map_err(|e| {
+            Error::Parse(match e {
+                lw_kernel::VisualError::Encrypted => lw_parser::ParseError::Encrypted,
+                lw_kernel::VisualError::Limit => lw_parser::ParseError::FileLimit,
+                _ => lw_parser::ParseError::Invalid,
+            })
+        })?;
+        (Some(p.len() as u32), lw_parser::visual_chunks(&p)?)
+    } else {
+        (None, lw_parser::parse(name, b)?.chunks())
+    };
+    if segments.is_empty() {
+        return Err(Error::Parse(lw_parser::ParseError::Invalid));
+    }
+
+    Ok((pages, segments))
+}
+impl Store {
+    pub async fn accept_intake(
+        &self,
+        v: &Vault,
+        raw: lw_parser::intake::Intake,
+        p: &CaseInfo,
+        backend: Arc<dyn PdfOcrBackend>,
+        now: i64,
+    ) -> Result<Report> {
+        require(raw.info.source_channel == p.source_channel)?;
+        let vault = v.clone();
+        let files = tokio::task::spawn_blocking(move || {
+            raw.files
+                .into_iter()
+                .map(|(name, bytes)| {
+                    let (pages, segments) = extract(&name, &bytes, backend.as_ref())?;
+                    let hash = vault.put(&bytes).map_err(|_| Error::Invalid)?;
+                    let kind = name.rsplit('.').next().unwrap_or("").to_lowercase();
+                    Ok(IncomingFile {
+                        name,
+                        hash,
+                        len: bytes.len() as i64,
+                        kind,
+                        pages,
+                        segments,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .await
+        .map_err(|_| Error::Invalid)??;
+        self.save_with_files(None, p, now, files).await
     }
 }

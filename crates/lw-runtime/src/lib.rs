@@ -88,7 +88,7 @@ pub trait AgentRuntime {
 }
 fn verify(input: &RunInput) -> Result<()> {
     let e = input.manifest.evidence();
-    let (p, s) = if e.prompt.version.as_str() == "lw-m5-1" {
+    let (p, s) = if e.prompt.version.as_str() == "lw-m5b-2" {
         live_pins(input.stage)
     } else {
         pins(input.stage)
@@ -340,7 +340,7 @@ impl CodexCliRunner {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let send = async move {
-            let prompt = if input.manifest.evidence().prompt.version.as_str() == "lw-m5-1" {
+            let prompt = if input.manifest.evidence().prompt.version.as_str() == "lw-m5b-2" {
                 FACT_PROMPT
             } else {
                 PROMPT
@@ -439,4 +439,63 @@ impl lw_kernel::AgentBackend for CassetteRunner {
             serde_json::to_vec(result).map_err(|_| Rejected)?,
         ))
     }
+}
+
+/// Exercises the same group guard with a fixed offline child and no credentials.
+#[doc(hidden)]
+pub async fn offline_group_probe(
+    input: &RunInput,
+    cancel: watch::Receiver<bool>,
+    started: tokio::sync::oneshot::Sender<()>,
+) -> bool {
+    struct Pulse;
+    impl Heartbeat for Pulse {
+        async fn renew(&self) -> bool {
+            true
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let binary = tmp.path().join("fixture");
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    fs::write(
+        &binary,
+        "#!/bin/sh\n/bin/sleep 30 &\necho $! > ../../pid\nwait\n",
+    )
+    .unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let runner = CodexCliRunner {
+        binary,
+        scratch: scratch.clone(),
+        deadline: Duration::from_secs(4),
+        output_limit: 1024,
+        api_key: None,
+    };
+    let wait = async {
+        for _ in 0..200 {
+            if fs::metadata(tmp.path().join("pid")).is_ok_and(|m| m.len() > 0) {
+                started.send(()).unwrap();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("fixture did not start")
+    };
+    let (result, _) = tokio::join!(runner.run(input, &Pulse, cancel), wait);
+    assert!(
+        matches!(result, Err(Failure::Cancelled)),
+        "unexpected {result:?}"
+    );
+    let Ok(pid) = fs::read_to_string(tmp.path().join("pid")) else {
+        return false;
+    };
+    let pid = pid.trim().parse::<i32>().unwrap();
+    for _ in 0..150 {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return matches!(result, Err(Failure::Cancelled))
+                && fs::read_dir(scratch).unwrap().next().is_none();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await
+    }
+    false
 }

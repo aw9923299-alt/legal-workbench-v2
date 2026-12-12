@@ -92,6 +92,7 @@ async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEm
         }
     } else if let Some(materials) = data["authorized_materials"].as_array() {
         let mut selection = Selection {
+            supersedes_package_id: None,
             ranges: None,
             case_files: None,
             replace_ticket: None,

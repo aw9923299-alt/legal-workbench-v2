@@ -199,3 +199,7 @@ small{font-size:13px;color:#56657b;line-height:1.65}
 .source-part p{margin:0;white-space:pre-wrap}
 .source-part:hover,.source-part[data-active=true]{background:#edf6ff}
 .source-list+.bar{padding-top:8px}
+.drop.ant-btn{height:74px;border-style:dashed;background:#f4f8fc}
+.ranges input{max-width:85px}
+#analysis{scroll-margin-top:96px}
+@media(max-width:900px){.job-copy{display:none}.shell header .jobs{gap:0}.shell header .find{min-width:0}}

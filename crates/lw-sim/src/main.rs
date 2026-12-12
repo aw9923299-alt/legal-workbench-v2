@@ -276,6 +276,7 @@ async fn scenario(seed: u64) -> Result<()> {
     };
     db.link_matter(&m.source, &q.matter, now()).await?;
     let mut sel = Selection {
+        supersedes_package_id: None,
         ranges: None,
         case_files: None,
         replace_ticket: None,
@@ -481,7 +482,7 @@ async fn run(start: u64, n: u64) {
         .await;
     println!(
         "seeds={n} first={start} passed={n} invariants={} deadlines={} elapsed_ms={}",
-        19 * n,
+        21 * n,
         2001 * n,
         t.elapsed().as_millis()
     );

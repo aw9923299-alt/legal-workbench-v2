@@ -50,6 +50,19 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
+            Work::PreviewIntake { channel, content } => {
+                return self.preview_intake(&channel, content).await;
+            }
+            Work::ConfirmIntake { ticket, info } => return self.accept_intake(ticket, info).await,
+            Work::OpinionJobs => db.analysis_jobs().await,
+            Work::RetryParams(id) => db.retry_params(&id).await,
+            Work::CancelJob(id) => {
+                db.cancel_analysis(&id, now).await.map_err(map_storage)?;
+                if let Some(sender) = self.services.cancels.lock().await.get(&id) {
+                    let _ = sender.send(true);
+                }
+                Ok(Report::Done)
+            }
             Work::RedlineDraft { key, save, clear } => {
                 db.redline_draft(&key, save, clear, now).await
             }
@@ -384,7 +397,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let engine = Arc::get_mut(&mut d.engine).unwrap();
+        let engine = &mut d.engine;
         engine
             .local(Request::DiscoverScopes(String::new()))
             .await
@@ -421,6 +434,12 @@ mod tests {
                 choice: "create".into(),
                 title: "合成".into(),
                 changes: Changes {
+                    category: None,
+                    risk_level: None,
+                    requester: None,
+                    counterparty: None,
+                    new_deadlines: None,
+                    new_actions: None,
                     progress: String::new(),
                     next: String::new(),
                 },
@@ -465,7 +484,7 @@ mod tests {
             Err(Fault::Input)
         );
         for cancel in [true, false] {
-            engine.services.auth = Arc::new(Refuse(cancel));
+            Arc::get_mut(engine).unwrap().services.auth = Arc::new(Refuse(cancel));
             let before = engine.db.verify_audit_ledger().await.unwrap().checked;
             assert_eq!(
                 engine

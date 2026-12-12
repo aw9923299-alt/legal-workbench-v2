@@ -1,3 +1,4 @@
+import type {Selection_Deserialize as Params} from './bindings'
 import {Advice} from './Advice'
 import {CalendarField,fatal} from './Desktop'
 import { useEffect,useRef, useState, type ReactNode } from 'react';
@@ -92,7 +93,7 @@ export function Product({d,open}:{d:Detail,open:(id:string)=>void}) {
     <Tag>置信度 {o.confidence_percent}%</Tag>
     <Tag color={d.archived?'success':'warning'}>{d.archived?'已只读归档':'待补归档'}</Tag>
     {d.citations.some(c=>!c.current)&&<Alert type="error" showIcon message="引用依据已失效或被替代，请重新核验后再使用。"/>}
-    <details><summary>{d.coverage?'查看送审覆盖范围':'覆盖范围未知（旧稿）'}</summary>{d.coverage?.map(c=><p key={c.key}>{c.name}　{c.included}/{c.total} 段，{c.start}–{c.end} {c.excluded}</p>)}</details>
+    <details><summary>{d.coverage?'查看送审覆盖范围':'覆盖范围未知（旧稿）'}</summary>{d.coverage?.map(c=><p key={c.key}>{c.name}　{c.included}/{c.total} 段，{c.ranges?.map(x=>x.join('–')).join('、')||c.start+'–'+c.end} {c.excluded}</p>)}</details>
     <Advice d={d} open={open}/>
     {groups.map(([name,items],i)=><div key={i} className="finding"><strong>{name}</strong><div>
       {!items.length&&'未提供'}
@@ -132,8 +133,8 @@ export function EvidenceDrawer({hit,excerpt,page,close}:{hit?:Hit,excerpt?:Excer
 
  {page&&<PageView page={page}/>}</Drawer>
 }
-export function Workspace({importing,closeImport,library,live,messages,disconnect,matter='',matterId,selected=[],picks=[],updateMessages,updatePicks,onOpen,refresh}:{
-  importing?:boolean,closeImport?:()=>void,library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],picks?:FilePick[],updateMessages?:(q:SourceRef[])=>void,updatePicks?:(q:FilePick[])=>void,onOpen:(id:string)=>void,refresh:()=>Promise<void>
+export function Workspace({resume,importing,closeImport,library,live,messages,disconnect,matter='',matterId,selected=[],picks=[],updateMessages,updatePicks,onOpen,refresh}:{
+  resume?:Params,importing?:boolean,closeImport?:()=>void,library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],picks?:FilePick[],updateMessages?:(q:SourceRef[])=>void,updatePicks?:(q:FilePick[])=>void,onOpen:(id:string)=>void,refresh:()=>Promise<void>
 }) {
  const [counts,total]=useState<[string,number][]>([])
  const [dir,choose]=useState(''),[folders,dirs]=useState<string[]>([]),[entries,files]=useState<string[]>([]),[results,done]=useState<ImportedFile[]>([])
@@ -157,19 +158,25 @@ export function Workspace({importing,closeImport,library,live,messages,disconnec
   const [matches,setMatches]=useState<Matches>();
   const [edit,setEdit]=useState<Version>();
   const [change,setChange]=useState<Change>();
-  const [question,setQuestion]=useState<Question>({matter,stage:'contract_review',question:''});
+  const [question,setQuestion]=useState<Question>(resume?.question||{matter,stage:'contract_review',question:''});
   const [id,setId]=useState('');
   const [detail,setDetail]=useState<Detail>();
   const [excerpt,setExcerpt]=useState<Excerpt>();
   const [preview,setPreview]=useState<Preview>();
 
-  const [ranges,setRanges]=useState<SourceRange[]>([])
+  const [ranges,setRanges]=useState<SourceRange[]>(resume?.ranges||[])
+  useEffect(()=>{
+   if(!resume)return
+   setQuestion(resume.question);setRanges(resume.ranges||[])
+   document.getElementById('analysis')?.scrollIntoView()
+   if(!resume.supersedes_package_id)void act(async()=>setPreview(await commands.previewCodexManifest({...resume,replace_ticket:null})))
+  },[resume])
   const [inspect,view]=useState<Segment[]>([])
   const [dirty,setDirty]=useState(false)
   const [source,setSource]=useState('')
   async function renew(next:SourceRange[],msgs=selected,files=picks){
     setPreview(undefined);view([]);setDirty(false);setRanges(next)
-    setPreview(await commands.previewCodexManifest({matter_id:matterId,question:{...question,matter:matter||question.matter},messages:msgs,case_files:files,ranges:next,references:[],replace_ticket:preview?.ticket}))
+    setPreview(await commands.previewCodexManifest({supersedes_package_id:resume?.supersedes_package_id,matter_id:matterId,question:{...question,matter:matter||question.matter},messages:msgs,case_files:files,ranges:next,references:resume?.references||[],replace_ticket:preview?.ticket}))
   }
   async function readSource(key:string,after=0){
     if(!preview)return
@@ -254,7 +261,7 @@ export function Workspace({importing,closeImport,library,live,messages,disconnec
   </div>;
   const opinion=<div className="panel">
     <Alert showIcon type={live?'warning':'info'} message={live?'外部 Codex 已启用。核对清单并确认后才会发送材料。':'离线回放仅匹配冻结样例。核验 01 号制度后可试用「合成演示」和「责任上限」。'}/>
-    <h2>生成内部意见</h2>
+    <h2 id="analysis">生成内部意见</h2>{resume?.supersedes_package_id&&<Alert showIcon message="正在续审。请先核对并选择补充材料，重新预览后确认。"/>}
     {selected.map(s=><Tag key={s.scope+s.message}>消息 {s.message} · 修订 {s.revision}</Tag>)}
     <div className="bar">
       <Select aria-label="场景" options={options(stages)} value={question.stage} onChange={stage=>setQuestion({...question,stage})}/>
@@ -262,7 +269,7 @@ export function Workspace({importing,closeImport,library,live,messages,disconnec
       <Input aria-label="问题" placeholder="问题或关键词" value={question.question} onChange={e=>setQuestion({...question,question:e.target.value})}/>
       <Button type="primary" disabled={busy||!question.question.trim()||!question.matter.trim()} onClick={()=>act(async()=>{
         setDetail(undefined);
-        await renew([]);
+        await renew(ranges);
       })}>预览材料清单</Button>
     </div>
     <div className="bar"><Input aria-label="意见编号" placeholder="已有意见编号" value={id} onChange={e=>setId(e.target.value)}/>
@@ -281,8 +288,8 @@ export function Workspace({importing,closeImport,library,live,messages,disconnec
       okText={preview?.live?'确认并发送至 Codex':'确认离线回放'} confirmLoading={busy}
       onOk={()=>act(async()=>{
         if(!preview||preview.blocked||dirty)return;
-        setPreview(undefined);const d=await commands.confirmOpinion(preview.ticket);
-        setDetail(d);setId(d.artifact_id);await refresh();
+        setPreview(undefined);await commands.confirmOpinion(preview.ticket);
+        window.dispatchEvent(new Event('analysis-started'));await refresh();
       })}>
       {preview&&<div className="fields">
         <Alert type={preview.live?'warning':'info'} showIcon message={preview.live?'确认后将向外部 Codex 发送以下材料。':'本次只读取离线磁带，不发送任何材料。'}/>
@@ -293,15 +300,23 @@ export function Workspace({importing,closeImport,library,live,messages,disconnec
          const r=ranges.find(x=>x.key===c.key)
          const other=ranges.filter(x=>x.key!==c.key)
          const range=r??{key:c.key,start:1,end:c.total,omit:false}
-         const missing=c.included?[c.start>1?'1–'+(c.start-1):'',c.end<c.total?(c.end+1)+'–'+c.total:''].filter(Boolean).join('、'):c.total?'1–'+c.total:'未知'
+         const slices=r?ranges.filter(v=>v.key===c.key):[range]
+         const setSlices=(rows:SourceRange[])=>{setDirty(true);setRanges([...other,...rows])}
+         const gaps:string[]=[]
+         let at=1
+         for(const [a,b] of c.ranges??(c.included?[[c.start,c.end]]:[])){if(at<a)gaps.push(at+'–'+(a-1));at=b+1}
+         if(at<=c.total)gaps.push(at+'–'+c.total)
+         const missing=gaps.join('、')
          return <div className="hit" key={c.key}><strong>{c.name}</strong>{c.parent_key&&<small>来自消息 {preview.coverage.find(v=>v.key===c.parent_key)?.name}</small>}
           {c.message?<p>飞书来信 · 修订 {c.message.revision}　{c.summary}</p>:<p>{c.included}/{c.total} 段（{c.total?Math.floor(c.included*100/c.total):0}%）　未覆盖 {missing||'无'}　{c.excluded}</p>}
           <div className="bar">
           {c.total>0&&(!c.excluded||c.excluded.includes('预算')||r?.omit)&&<>
           <Button disabled={busy} onClick={()=>act(()=>readSource(c.key))}>逐段检查</Button>
           {!c.message&&<>
-          {(['start','end'] as const).map(k=><label key={k}>{k==='start'?'起段':'止段'}<Input type="number" min={1} max={c.total} value={range[k]||''} onChange={e=>{setDirty(true);setRanges([...other,{...range,[k]:Number(e.target.value),omit:false}])}}/></label>)}
-          <Button disabled={busy||range.start<1||range.end<range.start||range.end>c.total} onClick={()=>act(()=>renew([...other,{...range,omit:false}]))}>指定范围并重新预览</Button>
+          {slices.map((v,i)=><div className="bar ranges" key={i}>{(['start','end'] as const).map(k=><label key={k}>{k==='start'?'起段':'止段'}<Input type="number" min={1} max={c.total} value={v[k]||''} onChange={e=>setSlices(slices.map((s,j)=>j===i?{...s,[k]:Number(e.target.value),omit:false}:s))}/></label>)}
+          {slices.length>1&&<Button onClick={()=>setSlices(slices.filter((_,j)=>j!==i))}>移除区间</Button>}</div>)}
+          <Button disabled={slices.at(-1)!.end>=c.total} onClick={()=>setSlices([...slices,{...range,start:slices.at(-1)!.end+1,end:c.total,omit:false}])}>添加区间</Button>
+          <Button disabled={busy||slices.some((v,i)=>v.start<1||v.end<v.start||v.end>c.total||i>0&&slices[i-1].end>=v.start)} onClick={()=>act(()=>renew([...other,...slices.map(v=>({...v,omit:false}))]))}>指定范围并重新预览</Button>
           <Button disabled={busy} onClick={()=>act(()=>renew(other))}>恢复全文</Button></>}</>}
           <Button disabled={busy} onClick={()=>act(async()=>{
            if(c.message){const msgs=selected.filter(s=>s.message!==c.message?.message||s.scope!==c.message.scope||s.revision!==c.message.revision);const children=new Set(preview.coverage.filter(v=>v.parent_key===c.key).map(v=>v.key))

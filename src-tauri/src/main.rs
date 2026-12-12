@@ -12,6 +12,11 @@ async fn work(mut arg: rpc::Work) -> Result<rpc::Report, Fault> {
     if let rpc::Work::AttachCaseFile { path, .. } = &mut arg {
         *path = native::take(path)?;
     }
+    if let rpc::Work::PreviewIntake { channel, content } = &mut arg
+        && channel == "email"
+    {
+        *content = native::take(content)?;
+    }
     match rpc::call(&rpc::home()?, Request::Work(Box::new(arg))).await? {
         Response::Report(v) => Ok(*v),
         _ => Err(Fault::Protocol),
@@ -267,9 +272,9 @@ async fn preview_codex_manifest(arg: rpc::Selection) -> Result<rpc::Preview, Fau
     }
 }
 #[tauri::command]
-async fn confirm_opinion(arg: String) -> Result<rpc::Detail, Fault> {
+async fn confirm_opinion(arg: String) -> Result<rpc::AnalysisStarted, Fault> {
     match rpc::call(&rpc::home()?, Request::ConfirmOpinion(arg)).await? {
-        Response::Opinion(v) => Ok(*v),
+        Response::AnalysisStarted(v) => Ok(v),
         _ => Err(Fault::Protocol),
     }
 }

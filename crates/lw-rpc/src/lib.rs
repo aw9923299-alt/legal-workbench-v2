@@ -14,12 +14,12 @@ use tokio::{
 };
 
 pub use lw_kernel::{
-    Accounts, Ack, Approval, AuthorityPool, Authorization, BackupInput, BackupRecord, BatchItem,
-    Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt, KnowledgeList,
-    KnowledgeQuery, Matches, Message, Metadata, OAuthStart, Page, PageResult, ParagraphHit,
-    ParagraphQuery, Preview, ProofReport, Question, RecoveryPass, RedlinePlan, RedlineResult,
-    Report, RestoreInput, Role, Scope, ScopeState, Search, Selection, SourceRef, Stage, Version,
-    Work,
+    Accounts, Ack, AnalysisStarted, Approval, AuthorityPool, Authorization, BackupInput,
+    BackupRecord, BatchItem, Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt,
+    KnowledgeList, KnowledgeQuery, Matches, Message, Metadata, OAuthStart, Page, PageResult,
+    ParagraphHit, ParagraphQuery, Preview, ProofReport, Question, RecoveryPass, RedlinePlan,
+    RedlineResult, Report, RestoreInput, Role, Scope, ScopeState, Search, Selection, SourceRef,
+    Stage, Version, Work,
 };
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DirectChat {
@@ -201,6 +201,7 @@ pub enum Response {
     Versions(KnowledgeList),
     Matches(Matches),
     Rebuilt(u32),
+    AnalysisStarted(AnalysisStarted),
     Opinion(Box<Detail>),
     Excerpt(Excerpt),
 }
@@ -369,7 +370,7 @@ pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
             | (Request::ListDeadlines(_), Response::Deadlines(_))
             | (Request::AckDeadline(_), Response::Done(_))
             | (Request::PreviewCodexManifest(_), Response::Preview(_))
-            | (Request::ConfirmOpinion(_), Response::Opinion(_))
+            | (Request::ConfirmOpinion(_), Response::AnalysisStarted(_))
             | (Request::Ledger, Response::Ledger(_)) => Ok(reply),
             _ => Err(Fault::Protocol),
         }

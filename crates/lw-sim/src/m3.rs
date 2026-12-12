@@ -67,6 +67,12 @@ pub async fn simulate(seed: u64) -> Result<()> {
         choice: choice.into(),
         title: title.into(),
         changes: Changes {
+            category: None,
+            risk_level: None,
+            requester: None,
+            counterparty: None,
+            new_deadlines: None,
+            new_actions: None,
             progress: "已收".into(),
             next: "核对".into(),
         },
@@ -138,6 +144,84 @@ pub async fn simulate(seed: u64) -> Result<()> {
             &c,
         )
         .await?;
+    // 21. Seal a live lease before signalling the process group.
+    let mut sel = Selection {
+        supersedes_package_id: None,
+        ranges: None,
+        case_files: None,
+        replace_ticket: None,
+        matter_id: Some(matter.clone()),
+        question: internal.question.clone(),
+        messages: vec![],
+        references: vec![],
+    };
+    let prepare = |s| db.preview_codex_manifest(s, pins(stage), false, now());
+    let x = prepare(sel.clone()).await?.0.confirm()?;
+    db.enqueue(JobKind::CodexOpinion, "cancel-live", "", now())
+        .await?;
+    let _job = db
+        .claim_job("codex_exec", Some("cancel-live"), c.token(), now())
+        .await?
+        .unwrap();
+    let l = db
+        .begin_tracked(&x, c.token(), now(), Some("cancel-live"))
+        .await?;
+    db.analysis_stage(l.run_id(), "running", "", now()).await?;
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let (start, ready) = tokio::sync::oneshot::channel();
+    let cancel = async {
+        ready.await.unwrap();
+        db.cancel_analysis("cancel-live", now()).await.unwrap();
+        tx.send(true).unwrap();
+    };
+    let (_, probe) = tokio::join!(
+        cancel,
+        lw_runtime::offline_group_probe(x.input(), rx, start)
+    );
+    assert!(
+        probe
+            && db
+                .finish_opinion(&x, &l, &internal.opinion, &vault, &c)
+                .await
+                .is_err()
+    );
+    assert!(
+        db.get_opinion_detail(&format!("op-{}", l.run_id()), now())
+            .await
+            .is_err()
+    );
+    let l = db.begin_opinion(&x, c.token(), now()).await?;
+    let first = db
+        .finish_opinion(&x, &l, &internal.opinion, &vault, &c)
+        .await?;
+    let packet = db.packet(&vault, &first.package_id, now()).await?;
+    db.review(
+        &vault,
+        &Verdict {
+            id: first.package_id.clone(),
+            decision: "needs_information".into(),
+            expected: packet.digest,
+            body: String::new(),
+            reason: "补证".into(),
+        },
+        now(),
+    )
+    .await?;
+    sel.supersedes_package_id = Some(first.package_id.clone());
+    let next = prepare(sel.clone()).await?.0.confirm()?;
+    let l = db.begin_opinion(&next, c.token(), now()).await?;
+    let second = db
+        .finish_opinion(&next, &l, &internal.opinion, &vault, &c)
+        .await?;
+    assert_eq!(
+        db.packet(&vault, &second.package_id, now())
+            .await?
+            .card
+            .version,
+        2
+    );
+    assert!(db.packet(&vault, &first.package_id, now()).await?.successor);
+    assert!(prepare(sel).await.is_err());
     let auth = |id: &str, api| {
         FakeAuthProvider
             .authenticate("合成", Store::challenge(id, api), &c)
@@ -176,7 +260,7 @@ pub async fn simulate(seed: u64) -> Result<()> {
         now(),
     )
     .await?;
-    assert_eq!(db.dossier(&matter, now()).await?.actions.len(), 1);
+    assert_eq!(db.dossier(&matter, now()).await?.actions.len(), 2);
     let manual = db.draft(&vault, &draft("拟回复", true), now()).await?;
     for body in ["", "  \n"] {
         assert!(
@@ -223,7 +307,7 @@ pub async fn simulate(seed: u64) -> Result<()> {
     restarted.recover_archives(&vault).await?;
     let files = std::fs::read_dir(dir.path().join("vault/archive"))?
         .collect::<std::io::Result<Vec<_>>>()?;
-    assert_eq!(files.len(), 2);
+    assert_eq!(files.len(), 4); // three opinions plus one receipt
     use std::os::unix::fs::PermissionsExt;
     for file in files {
         assert_eq!(file.metadata()?.permissions().mode() & 0o777, 0o444)
@@ -358,7 +442,25 @@ pub async fn simulate(seed: u64) -> Result<()> {
         choice: op.into(),
         changes: proposals[i].changes.clone(),
     };
-    db.change(&proposal(0, "approve"), now()).await?;
+    let mut enriched = proposal(0, "approve");
+    if let Work::Proposal { changes, .. } = &mut enriched {
+        changes.category = Some("合同".into());
+        changes.risk_level = Some("高".into());
+        changes.counterparty = Some("合成相对方".into());
+        changes.requester = Some("合成业务方".into());
+        changes.new_actions = Some(vec!["核原文".into(), "核付款".into()]);
+        changes.new_deadlines = Some(vec![DeadlinePatch {
+            title: "提案硬期".into(),
+            due: (now() + 100000).to_string(),
+        }]);
+    }
+    db.change(&enriched, now()).await?;
+    let d = db.dossier(&matter, now()).await?;
+    assert_eq!(d.item.unwrap().info.category, "合同");
+    assert!(d.actions.iter().any(|a| a.label == "核原文"));
+    assert!(
+        matches!(db.timeline(&matter,0).await?,Report::Timeline(rows) if rows.iter().any(|r|r.title=="提案硬期"))
+    );
     assert!(matches!(
         db.change(&proposal(1, "approve"), now()).await,
         Err(Error::Conflict)

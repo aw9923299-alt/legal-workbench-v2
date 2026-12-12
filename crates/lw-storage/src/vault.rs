@@ -239,3 +239,26 @@ impl BlobStore for Vault {
         Ok(Redacted::new(data))
     }
 }
+
+impl Vault {
+    pub fn read_mail(&self, path: &Path) -> super::Result<lw_parser::intake::Intake> {
+        use std::io::Read;
+        if !path.is_absolute()
+            || !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("eml"))
+            || path.canonicalize()?.starts_with(self.root.canonicalize()?)
+        {
+            return Err(super::Error::Input);
+        }
+        let fd = regular(path)?;
+        let m = fd.metadata()?;
+        if m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } {
+            return Err(super::Error::Denied);
+        }
+        let mut bytes = vec![];
+        fd.take(lw_parser::intake::MAX_MAIL as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(lw_parser::intake::eml(&bytes)?)
+    }
+}

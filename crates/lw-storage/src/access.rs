@@ -207,21 +207,40 @@ impl Snapshot {
         if self.coverage.iter().any(|c| c.key == key) {
             return Err(Error::Input);
         }
-        let range = sel.ranges.iter().flatten().find(|r| r.key == key);
+        let chosen: Vec<_> = sel
+            .ranges
+            .iter()
+            .flatten()
+            .filter(|r| r.key == key)
+            .collect();
         let mut cause = reason.to_owned();
-        if range.is_some_and(|r| r.omit) {
+        if chosen.iter().any(|r| r.omit) {
+            if chosen.len() != 1 {
+                return Err(Error::Input);
+            }
             cause = "本次排除".into()
         }
-        let (start, end) = range
-            .filter(|r| !r.omit)
-            .map(|r| (r.start, r.end))
-            .unwrap_or((1, total));
-        if cause.is_empty() && (start == 0 || end < start || end > total) {
-            return Err(Error::Input);
+        let mut ranges = vec![];
+        if cause.is_empty() {
+            if chosen.is_empty() {
+                ranges.push((1, total))
+            } else {
+                for r in chosen {
+                    if r.start == 0
+                        || r.end < r.start
+                        || r.end > total
+                        || ranges.last().is_some_and(|&(_, end)| end >= r.start)
+                    {
+                        return Err(Error::Input);
+                    }
+                    ranges.push((r.start, r.end));
+                }
+            }
         }
         let mut segments = vec![];
+        let mut actual: Vec<(u32, u32)> = vec![];
         if cause.is_empty() {
-            for ordinal in start..=end {
+            for ordinal in ranges.iter().flat_map(|&(a, b)| a..=b) {
                 let body = &parts[(ordinal - 1) as usize];
                 let fact = format!("fact:{}:{}", key, ordinal);
                 let part = json!({"ordinal":ordinal,"body":body,"fact_id":fact});
@@ -233,6 +252,13 @@ impl Snapshot {
                 }
                 self.size += bytes;
                 self.facts.insert(fact);
+                if let Some((_, end)) = actual.last_mut()
+                    && *end + 1 == ordinal
+                {
+                    *end = ordinal
+                } else {
+                    actual.push((ordinal, ordinal))
+                }
                 segments.push(part);
             }
         }
@@ -256,12 +282,9 @@ impl Snapshot {
             summary: String::new(),
             total,
             included,
-            start: if included == 0 { 0 } else { start },
-            end: if included == 0 {
-                0
-            } else {
-                start + included - 1
-            },
+            start: actual.first().map_or(0, |r| r.0),
+            end: actual.last().map_or(0, |r| r.1),
+            ranges: Some(actual),
             excluded: cause,
         });
         Ok(())
@@ -343,7 +366,7 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
             key: key.clone(),
             parent_key: None,
             name:sqlx::query_scalar("SELECT coalesce(nullif(display_name,''),'飞书会话') FROM sync_scopes WHERE scope_id=? AND identity_id=?").bind(&s.scope).bind(m.identity).fetch_one(&mut *c).await?,
-            message: Some(s.clone()),
+            message: Some(s.clone()),ranges:None,
             summary: m.body.chars().take(120).collect(),
             total: 1,
             included: 1,
@@ -403,17 +426,11 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
             result.hashes.push(h)
         }
     }
-    for (i, r) in selection.ranges.iter().flatten().enumerate() {
-        if selection
-            .ranges
+    for r in selection.ranges.iter().flatten() {
+        if !result
+            .coverage
             .iter()
-            .flatten()
-            .take(i)
-            .any(|x| x.key == r.key)
-            || !result
-                .coverage
-                .iter()
-                .any(|x| x.message.is_none() && r.key == x.key)
+            .any(|x| x.message.is_none() && r.key == x.key)
         {
             return Err(Error::Input);
         }

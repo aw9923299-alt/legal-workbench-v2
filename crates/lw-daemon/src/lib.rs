@@ -191,6 +191,7 @@ async fn handle(mut stream: UnixStream, engine: Arc<Engine>) -> Result<(), Fault
         Ok(Request::Work(arg)) if matches!(*arg, lw_kernel::Work::Deliver { .. }) => {
             engine.request(Request::Work(arg)).await
         }
+        Ok(req @ Request::ConfirmOpinion(_)) => engine.request(req).await,
         Ok(req) => {
             use tokio::io::AsyncReadExt;
             let mut tail = [0u8; 1];
@@ -368,7 +369,7 @@ impl lw_runtime::Heartbeat for Pulse<'_> {
     }
 }
 impl Engine {
-    async fn request(&self, r: Request) -> Result<Response, Fault> {
+    async fn request(self: &Arc<Self>, r: Request) -> Result<Response, Fault> {
         let now = self.clock.unix_ms();
         match r {
             Request::FindDocxParagraphs(q) => self
@@ -505,6 +506,7 @@ impl Engine {
                 }
                 let (p, _) = self
                     .prepare(lw_kernel::Selection {
+                        supersedes_package_id: None,
                         ranges: None,
                         case_files: None,
                         replace_ticket: None,
@@ -538,7 +540,6 @@ impl Engine {
         .map_err(map_storage)
     }
     async fn opinion(&self, p: lw_storage::Prepared) -> Result<Response, Fault> {
-        use lw_runtime::{AgentRuntime, CassetteRunner, Failure};
         let mut nonce = [0; 32];
         self.rng.fill(&mut nonce).map_err(|_| Fault::Runtime)?;
         let lease = self
@@ -546,8 +547,28 @@ impl Engine {
             .begin_opinion(&p, nonce, self.clock.unix_ms())
             .await
             .map_err(map_storage)?;
-        let pulse = Pulse(self, &lease, &p);
         let (_tx, cancel) = tokio::sync::watch::channel(false);
+        self.execute_opinion(&p, &lease, cancel, false).await
+    }
+    async fn execute_opinion(
+        &self,
+        p: &lw_storage::Prepared,
+        lease: &lw_storage::Lease,
+        cancel: tokio::sync::watch::Receiver<bool>,
+        tracked: bool,
+    ) -> Result<Response, Fault> {
+        use lw_runtime::{AgentRuntime, CassetteRunner, Failure};
+        let pulse = Pulse(self, lease, p);
+        if tracked {
+            self.db
+                .analysis_stage(lease.run_id(), "running", "", self.clock.unix_ms())
+                .await
+                .map_err(map_storage)?;
+        }
+        if tracked && self.services.samples && self.live.is_none() {
+            tokio::time::sleep(Duration::from_millis(1400)).await;
+        }
+
         let result = match &self.live {
             Some(live) => {
                 let phase = if p.input().stage == lw_kernel::Stage::LegalButler {
@@ -567,7 +588,7 @@ impl Engine {
                     output_limit: b.output,
                 };
                 self.db
-                    .validate_prepared(&p, self.clock.unix_ms())
+                    .validate_prepared(p, self.clock.unix_ms())
                     .await
                     .map_err(map_storage)?;
                 runner.run(p.input(), &pulse, cancel).await
@@ -579,10 +600,16 @@ impl Engine {
                     .await
             }
         };
+        if tracked && result.is_ok() {
+            self.db
+                .analysis_stage(lease.run_id(), "validating", "", self.clock.unix_ms())
+                .await
+                .map_err(map_storage)?;
+        }
         let done = match result {
             Ok(o) => self
                 .db
-                .finish_opinion(&p, &lease, &o, &self.vault, self.clock)
+                .finish_opinion(p, lease, &o, &self.vault, self.clock)
                 .await
                 .map(|d| Response::Opinion(Box::new(d)))
                 .map_err(map_storage),
@@ -594,7 +621,7 @@ impl Engine {
             }),
         };
         if done.is_err() {
-            let _ = self.db.fail(&lease, self.clock.unix_ms()).await;
+            let _ = self.db.fail(lease, self.clock.unix_ms()).await;
         }
         done
     }

@@ -8,6 +8,11 @@ pub struct Lease {
     token: [u8; 16],
     pub(crate) manifest: Hash,
 }
+impl Lease {
+    pub fn run_id(&self) -> &str {
+        &self.run
+    }
+}
 impl Store {
     pub async fn claim(
         &self,

@@ -55,6 +55,24 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
     let b = id(db.save_case(None, &info, now).await?);
     assert_ne!(a, b);
     let before = db.list_knowledge_versions(&first(), now).await?.items;
+    // 20. MIME, noncontiguous ranges and private defaults.
+    let part = "--x\r\nContent-Disposition: attachment; filename=a.txt\r\nContent-Transfer-Encoding: base64\r\n\r\nYWJj\r\n";
+    let mail = |n| {
+        format!(
+            "Subject: local\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<img src='https://invalid.example/'>\r\n{}--x--\r\n",
+            part.repeat(n)
+        )
+    };
+    use lw_parser::intake::{MAX_MAIL, eml};
+    assert!(eml(&vec![0u8; MAX_MAIL + 1]).is_err() && eml(mail(11).as_bytes()).is_err());
+    let msg = eml(mail(1).as_bytes())?;
+    assert!(!msg.info.summary.contains("https") && msg.files.len() == 2);
+    let details = msg.info.clone();
+    let accepted = id(db
+        .accept_intake(v, msg, &details, Arc::new(Pages), now)
+        .await?);
+    let files = db.dossier(&accepted, now).await?.files;
+    assert!(files.len() == 2 && files.iter().all(|f| !f.analysis_authorized));
     let path = dir.join("合成20页.pdf");
     let mut series = None;
     for n in 1..=2 {
@@ -71,6 +89,7 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
             .await?);
         series = Some(f.clone());
         let mut sel = Selection {
+            supersedes_package_id: None,
             matter_id: Some(a.clone()),
             case_files: Some(vec![FilePick {
                 file_id: f.clone(),
@@ -125,8 +144,18 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
                     .unwrap()
                     .contains("合成20页.pdf")
             );
+            sel.ranges.as_mut().unwrap().push(SourceRange {
+                key: f.clone(),
+                start: 18,
+                end: 20,
+                omit: false,
+            });
+            let mut bad = sel.clone();
+            bad.ranges.as_mut().unwrap()[1].start = 3;
+            assert!(preview(bad).await.is_err());
             let (p, r) = preview(sel).await?;
-            assert_eq!(r.coverage[0].included, 2);
+            assert_eq!(r.coverage[0].included, 5);
+            assert_eq!(r.coverage[0].ranges, Some(vec![(2, 3), (18, 20)]));
             let frozen = p.confirm()?;
             info.title = "已改名".into();
             db.save_case(Some((&a, 3)), &info, now).await?;

@@ -30,6 +30,9 @@ impl Store {
         self.recover(now).await?;
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
+        sqlx::query("UPDATE agent_attempts SET state='cancelled' WHERE state='running' AND run_id IN(SELECT run_id FROM opinion_jobs WHERE finished_at IS NULL)").execute(&mut *tx).await?;
+        sqlx::query("UPDATE agent_runs SET state='cancelled' WHERE state='running' AND id IN(SELECT run_id FROM opinion_jobs WHERE finished_at IS NULL)").execute(&mut *tx).await?;
+        sqlx::query("UPDATE opinion_jobs SET stage='failed',stage_label='引擎已重启',error_message='请重新预览',finished_at=? WHERE finished_at IS NULL").bind(now).execute(&mut *tx).await?;
         // A user confirmation is only valid inside its original process.
         sqlx::query("UPDATE jobs SET state='suppressed',lease_token=NULL,lease_expires_at=NULL,last_error='confirmation lost' WHERE lane='codex_exec' AND state IN ('requested','claimed','retry_wait')").execute(&mut *tx).await?;
         sqlx::query("UPDATE agent_runs SET state='cancelled' WHERE state='queued' AND manifest_hash IN(SELECT manifest_hash FROM opinion_contexts)").execute(&mut *tx).await?;
@@ -87,5 +90,75 @@ impl Store {
     }
     pub async fn scope_account(&self, scope: &str) -> Result<String> {
         sqlx::query_scalar("SELECT lower(hex(identity_id)) FROM sync_scopes JOIN identities USING(identity_id) WHERE scope_id=? AND sync_scopes.state='allowed' AND identity_kind='feishu_personal' AND identities.state='active'").bind(scope).fetch_optional(&self.readers).await?.ok_or(Error::Denied)
+    }
+}
+
+use lw_kernel::{AnalysisJob, Report, sha256};
+use sqlx::Row;
+impl Store {
+    pub async fn analysis_jobs(&self) -> Result<Report> {
+        let rows=sqlx::query("SELECT j.*,c.matter_id,m.title,o.package_id FROM opinion_jobs j JOIN run_coverage c USING(run_id) JOIN legal_matters m ON m.id=c.matter_id LEFT JOIN local_opinions o USING(run_id) WHERE m.owner='self' ORDER BY j.finished_at IS NULL DESC,j.started_at DESC,j.rowid DESC LIMIT 30").fetch_all(&self.readers).await?;
+        Ok(Report::OpinionJobs(
+            rows.into_iter()
+                .map(|r| {
+                    Ok(AnalysisJob {
+                        job_id: r.try_get("job_id")?,
+                        run_id: r.try_get("run_id")?,
+                        title: r.try_get("title")?,
+                        matter_id: r.try_get("matter_id")?,
+                        stage: r.try_get("stage")?,
+                        stage_label: r.try_get("stage_label")?,
+                        error_message: r.try_get("error_message")?,
+                        started_at: r.try_get::<i64, _>("started_at")?.to_string(),
+                        finished_at: r
+                            .try_get::<Option<i64>, _>("finished_at")?
+                            .map(|n| n.to_string()),
+                        package_id: r.try_get("package_id")?,
+                    })
+                })
+                .collect::<Result<_>>()?,
+        ))
+    }
+    pub async fn retry_params(&self, id: &str) -> Result<Report> {
+        let raw:String=sqlx::query_scalar("SELECT preview_params_json FROM opinion_jobs j JOIN run_coverage c USING(run_id) JOIN legal_matters m ON m.id=c.matter_id WHERE m.owner='self' AND job_id=? AND stage IN ('failed','cancelled')").bind(id).fetch_one(&self.readers).await?;
+        Ok(Report::RetryParams(serde_json::from_str(&raw)?))
+    }
+    pub async fn analysis_stage(
+        &self,
+        id: &str,
+        stage: &str,
+        message: &str,
+        now: i64,
+    ) -> Result<()> {
+        let label = match stage {
+            "running" => "正在分析",
+            "validating" => "核验引用",
+            "failed" => "任务失败",
+            _ => return Err(Error::Input),
+        };
+        let changed=sqlx::query("UPDATE opinion_jobs SET stage=?,stage_label=?,error_message=?,finished_at=CASE WHEN ?='failed' THEN ? END WHERE run_id=? AND finished_at IS NULL").bind(stage).bind(label).bind(message).bind(stage).bind(now).bind(id).execute(&mut *self.writer.lock().await).await?;
+        super::work::require(changed.rows_affected() == 1)
+    }
+    pub async fn cancel_analysis(&self, id: &str, now: i64) -> Result<()> {
+        let mut w = self.writer.lock().await;
+        let mut tx = w.begin_with("BEGIN IMMEDIATE").await?;
+        let run:String=sqlx::query_scalar("UPDATE opinion_jobs SET stage='cancelled',stage_label='已中止',finished_at=? WHERE job_id=? AND finished_at IS NULL RETURNING run_id").bind(now).bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::Conflict)?;
+        let changed = sqlx::query(
+            "UPDATE agent_runs SET state='cancelled' WHERE id=? AND state IN ('queued','running')",
+        )
+        .bind(&run)
+        .execute(&mut *tx)
+        .await?;
+        super::work::require(changed.rows_affected() == 1)?;
+        sqlx::query(
+            "UPDATE agent_attempts SET state='cancelled' WHERE run_id=? AND state='running'",
+        )
+        .bind(&run)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE jobs SET state='suppressed',lease_token=NULL,lease_expires_at=NULL,last_error='cancelled' WHERE id=?").bind(id).execute(&mut *tx).await?;
+        super::ledger::append(&mut tx, now, "opinion.cancelled", sha256(run.as_bytes())).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }

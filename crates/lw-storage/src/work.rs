@@ -282,9 +282,7 @@ impl Store {
                     .await
                     .map_err(|_| Error::Conflict)?;
                 if choice == "propose" {
-                    require(
-                        !(changes.progress.trim().is_empty() && changes.next.trim().is_empty()),
-                    )?;
+                    require(has_patch(changes))?;
                     sqlx::query("INSERT INTO matter_update_proposals(id,candidate_id,matter_id,base_version,changes) SELECT ?1,?1,id,version,?2 FROM legal_matters WHERE id=?3").bind(&uid).bind(serde_json::to_string(changes)?).bind(&matter).execute(&mut *t).await?;
                 }
                 Report::Id(if choice == "propose" {
@@ -299,7 +297,7 @@ impl Store {
                 choice,
                 changes,
             } => {
-                let (matter,base,current,candidate):(String,u32,u32,String)=sqlx::query_as("SELECT matter_id,base_version,m.version,candidate_id FROM matter_update_proposals p JOIN legal_matters m ON m.id=p.matter_id WHERE p.id=? AND p.state='pending' AND p.version=? AND m.state='open'").bind(id).bind(version).fetch_optional(&mut *t).await?.ok_or(Error::Conflict)?;
+                let (matter,base,current,candidate):(String,u32,u32,String)=sqlx::query_as("SELECT matter_id,base_version,m.version,candidate_id FROM matter_update_proposals p JOIN legal_matters m ON m.id=p.matter_id WHERE p.id=? AND p.state='pending' AND p.version=? AND m.state='open' AND m.owner='self'").bind(id).bind(version).fetch_optional(&mut *t).await?.ok_or(Error::Conflict)?;
                 let state = match choice.as_str() {
                     "close" => "closed",
                     "reject" => "rejected",
@@ -317,7 +315,39 @@ impl Store {
                                 n += 1
                             }
                         }
-                        require(n > 0)?;
+                        require(has_patch(changes))?;
+                        for s in [
+                            &changes.category,
+                            &changes.requester,
+                            &changes.risk_level,
+                            &changes.counterparty,
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            require(!s.trim().is_empty() && s.len() <= 256)?
+                        }
+                        if let Some(level) = &changes.risk_level {
+                            require(matches!(level.as_str(), "高" | "中" | "低" | "重大"))?
+                        }
+                        sqlx::query("UPDATE legal_matters SET category=coalesce(?,category),requester=coalesce(?,requester),counterparty=coalesce(?,counterparty),risk_level=coalesce(?,risk_level) WHERE id=? AND version=? AND owner='self'").bind(&changes.category).bind(&changes.requester).bind(&changes.counterparty).bind(&changes.risk_level).bind(&matter).bind(base).execute(&mut *t).await?;
+                        for a in changes.new_actions.iter().flatten() {
+                            require(!a.trim().is_empty() && a.len() <= 512)?;
+                            let id = cases::random(&mut t).await?;
+                            sqlx::query("INSERT INTO work_items(id,matter_id,state,owner,version,label) VALUES(?,?,'open','self',1,?)").bind(id).bind(&matter).bind(a).execute(&mut *t).await?;
+                        }
+                        for d in changes.new_deadlines.iter().flatten() {
+                            let due = d.due.parse::<i64>().map_err(|_| Error::Input)?;
+                            require(!d.title.trim().is_empty() && d.title.len() <= 256 && due > 0)?;
+                            let id = cases::random(&mut t).await?;
+                            sqlx::query("INSERT INTO deadlines(id,matter_id,source_key,revision,due_at,kind,active,title) VALUES(?1,?2,?1,1,?3,'hard',1,?4)").bind(&id).bind(&matter).bind(due).bind(&d.title).execute(&mut *t).await?;
+                        }
+                        sqlx::query("UPDATE matter_update_proposals SET changes=? WHERE id=?")
+                            .bind(serde_json::to_string(changes)?)
+                            .bind(id)
+                            .execute(&mut *t)
+                            .await?;
+
                         sqlx::query("UPDATE legal_matters SET version=version+1,confirmed_fields=json_patch(confirmed_fields,?),updated_at=? WHERE id=? AND version=?").bind(patch.to_string()).bind(now).bind(&matter).bind(base).execute(&mut *t).await?;
                         if n == 2 {
                             "approved"
@@ -489,4 +519,15 @@ impl Store {
         let (items, next) = proposal_page(&mut *self.readers.acquire().await?, id, after).await?;
         Ok(Report::Proposals { items, next })
     }
+}
+
+fn has_patch(c: &Changes) -> bool {
+    !c.progress.trim().is_empty()
+        || !c.next.trim().is_empty()
+        || c.category.is_some()
+        || c.requester.is_some()
+        || c.risk_level.is_some()
+        || c.counterparty.is_some()
+        || c.new_actions.as_ref().is_some_and(|v| !v.is_empty())
+        || c.new_deadlines.as_ref().is_some_and(|v| !v.is_empty())
 }

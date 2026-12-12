@@ -438,6 +438,15 @@ impl Store {
         recheck(&mut tx, p, now).await
     }
     pub async fn begin_opinion(&self, p: &Prepared, nonce: [u8; 32], now: i64) -> Result<Lease> {
+        self.begin_tracked(p, nonce, now, None).await
+    }
+    pub async fn begin_tracked(
+        &self,
+        p: &Prepared,
+        nonce: [u8; 32],
+        now: i64,
+        job: Option<&str>,
+    ) -> Result<Lease> {
         if p.blocked {
             return Err(Error::Input);
         }
@@ -497,15 +506,19 @@ impl Store {
         .await?;
         if let Some((mut selection, _)) = p.gate.clone() {
             selection.matter_id = Some(matter.clone());
-            sqlx::query("INSERT INTO run_coverage VALUES(?,?,?,?,?,?)")
+            sqlx::query("INSERT INTO run_coverage VALUES(?,?,?,?,?,?,?)")
                 .bind(&run)
                 .bind(&matter)
                 .bind(p.input.manifest.evidence().matter_version as i64)
                 .bind(serde_json::to_string(&selection)?)
                 .bind(serde_json::to_string(&p.coverage)?)
                 .bind(serde_json::to_string(&p.facts)?)
+                .bind(serde_json::to_string(&selection.ranges)?)
                 .execute(&mut *tx)
                 .await?;
+        }
+        if let Some(id) = job {
+            sqlx::query("INSERT INTO opinion_jobs(job_id,run_id,stage,stage_label,started_at,preview_params_json,supersedes_package_id) SELECT ?,run_id,'preparing','准备材料',?,selection_json,json_extract(selection_json,'$.supersedes_package_id') FROM run_coverage WHERE run_id=?").bind(id).bind(now).bind(&run).execute(&mut *tx).await.map_err(|_|Error::Conflict)?;
         }
         ledger::append(&mut tx, now, "opinion.queued", hash).await?;
         tx.commit().await?;
@@ -592,10 +605,24 @@ impl Store {
             .bind(hash.as_slice())
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO review_packages(id,artifact_id,manifest_hash,version,purpose,target_hash) VALUES(?,?,?,1,'internal',NULL)")
+        let parent = p
+            .gate
+            .as_ref()
+            .and_then(|g| g.0.supersedes_package_id.as_deref());
+        let revision: i64 = if let Some(id) = parent {
+            sqlx::query_scalar(
+                "SELECT version+1 FROM review_packages WHERE id=? AND purpose='internal'",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?
+        } else {
+            1
+        };
+        sqlx::query("INSERT INTO review_packages(id,artifact_id,manifest_hash,version,purpose,target_hash,supersedes_package_id) VALUES(?,?,?,?,'internal',NULL,?)")
             .bind(&package)
             .bind(&artifact)
-            .bind(l.manifest.as_slice())
+            .bind(l.manifest.as_slice()).bind(revision).bind(parent)
             .execute(&mut *tx)
             .await?;
         sqlx::query("INSERT INTO local_opinions VALUES(?,?,?,?,?,?,0,?,2)")
@@ -626,6 +653,7 @@ impl Store {
             return Err(Error::Ungrounded);
         }
         l.commit(&mut tx, commit_time).await?;
+        sqlx::query("UPDATE opinion_jobs SET stage='succeeded',stage_label='已生成意见',finished_at=? WHERE run_id=? AND finished_at IS NULL").bind(commit_time).bind(&l.run).execute(&mut *tx).await?;
         ledger::append(&mut tx, now, "opinion.internal", hash).await?;
         tx.commit().await?;
         drop(w);
@@ -774,6 +802,12 @@ async fn case_version(c: &mut SqliteConnection, id: Option<&str>) -> Result<u64>
 }
 async fn recheck(c: &mut SqliteConnection, p: &Prepared, now: i64) -> Result<()> {
     if let Some((selection, expected)) = &p.gate {
+        if let Some(id) = &selection.supersedes_package_id {
+            let permitted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN review_records r ON p.id=r.package_id WHERE p.id=? AND e.matter_id=? AND p.purpose='internal' AND r.decision IN ('rejected','needs_information') AND NOT EXISTS(SELECT 1 FROM review_packages s WHERE s.supersedes_package_id=p.id))").bind(id).bind(&selection.matter_id).fetch_one(&mut *c).await?;
+            if !permitted {
+                return Err(Error::Conflict);
+            }
+        }
         if case_version(c, selection.matter_id.as_deref()).await?
             != p.input.manifest.evidence().matter_version
         {

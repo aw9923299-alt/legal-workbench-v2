@@ -116,10 +116,28 @@ value!(Segment {
 });
 value!(Case{id:String,info:CaseInfo,intake_at:Option<String>,updated_at:Option<String>,title:String,version:u32,state:String,progress:String,next:String,due:Option<String>});
 value!(ActionItem{id:String,planned_at:Option<String>,label:String,state:String,priority:u32,requires:Vec<String>});
-value!(Changes {
-    progress: String,
-    next: String
+value!(DeadlinePatch {
+    title: String,
+    due: String
 });
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct Changes {
+    pub progress: String,
+    pub next: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterparty: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_actions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_deadlines: Option<Vec<DeadlinePatch>>,
+}
 value!(Proposal {
     id: String,
     matter: String,
@@ -182,6 +200,17 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    PreviewIntake {
+        channel: String,
+        content: String,
+    },
+    ConfirmIntake {
+        ticket: String,
+        info: CaseInfo,
+    },
+    OpinionJobs,
+    CancelJob(String),
+    RetryParams(String),
     RedlineDraft {
         key: DraftKey,
         save: Option<RedlineDraft>,
@@ -349,6 +378,9 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
+    Intake(IntakePreview),
+    OpinionJobs(Vec<AnalysisJob>),
+    RetryParams(Selection),
     RedlineDraft(Option<RedlineDraft>),
     Paragraphs {
         rows: Vec<SourceParagraph>,
@@ -425,3 +457,9 @@ value!(DiffRequest {
 });
 value!(DiffLine{kind:String,path:String,old:Option<u32>,new:Option<u32>,before:String,after:String,prefix:String,suffix:String});
 value!(DiffPage{rows:Vec<DiffLine>,counts:Vec<(String,u32)>,next:Option<u32>});
+value!(IntakePreview{ticket:String,info:CaseInfo,date:String,attachments:Vec<String>,notes:Vec<String>});
+value!(AnalysisStarted {
+    job_id: String,
+    run_id: String
+});
+value!(AnalysisJob{job_id:String,run_id:String,stage:String,stage_label:String,error_message:String,started_at:String,finished_at:Option<String>,matter_id:String,title:String,package_id:Option<String>});
