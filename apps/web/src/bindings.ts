@@ -6,9 +6,41 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	work: (arg: Work_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Report_Serialize>("work", { arg }, options),
+	findDocxParagraphs: (arg: ParagraphQuery, options?: InvokeOptions) => __TAURI_INVOKE<ParagraphHit[]>("find_docx_paragraphs", { arg }, options),
+	exportDocxRedline: (arg: RedlinePlan, options?: InvokeOptions) => __TAURI_INVOKE<RedlineResult>("export_docx_redline", { arg }, options),
+	createEncryptedBackup: (arg: BackupInput, options?: InvokeOptions) => __TAURI_INVOKE<BackupRecord_Serialize>("create_encrypted_backup", { arg }, options),
+	verifyEncryptedBackup: (arg: BackupInput, options?: InvokeOptions) => __TAURI_INVOKE<DrillReport>("verify_encrypted_backup", { arg }, options),
+	listBackupRecords: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRecord_Serialize[]>("list_backup_records", undefined, options),
+	createLedgerCheckpoint: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<ProofReport>("create_ledger_checkpoint", { arg }, options),
+	verifyLedgerCheckpoints: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<ProofReport>("verify_ledger_checkpoints", { arg }, options),
 	health: (options?: InvokeOptions) => __TAURI_INVOKE<Health>("health", undefined, options),
 	vault: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus>("vault", undefined, options),
 	ledger: (options?: InvokeOptions) => __TAURI_INVOKE<LedgerStatus_Serialize>("ledger", undefined, options),
+	importDropzoneFile: (filename: string, options?: InvokeOptions) => __TAURI_INVOKE<Change_Serialize>("import_dropzone_file", { filename }, options),
+	listKnowledgeVersions: (page: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Version_Serialize>>("list_knowledge_versions", { page }, options),
+	updateKnowledgeMetadata: (metadata: Metadata_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Change_Serialize>("update_knowledge_metadata", { metadata }, options),
+	searchKnowledge: (search: Search_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Matches_Serialize>("search_knowledge", { search }, options),
+	runLocalOpinion: (question: Question, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("run_local_opinion", { question }, options),
+	getOpinionDetail: (artifactId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("get_opinion_detail", { artifactId }, options),
+	getCitationExcerpt: (artifactId: string, chunkId: string, options?: InvokeOptions) => __TAURI_INVOKE<Excerpt_Serialize>("get_citation_excerpt", { artifactId, chunkId }, options),
+	feishuStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Accounts>("feishu_status", undefined, options),
+	startOauth: (options?: InvokeOptions) => __TAURI_INVOKE<OAuthStart>("start_oauth", undefined, options),
+	finishOauth: (arg: Callback, options?: InvokeOptions) => __TAURI_INVOKE<number>("finish_oauth", { arg }, options),
+	registerDirect: (arg: DirectChat, options?: InvokeOptions) => __TAURI_INVOKE<number>("register_direct", { arg }, options),
+	discoverScopes: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("discover_scopes", { arg }, options),
+	listScopes: (arg: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Scope_Serialize>>("list_scopes", { arg }, options),
+	setScope: (arg: Approval, options?: InvokeOptions) => __TAURI_INVOKE<number>("set_scope", { arg }, options),
+	syncScope: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("sync_scope", { arg }, options),
+	disconnect: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("disconnect", { arg }, options),
+	cleanCache: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clean_cache", { arg }, options),
+	listMessages: (arg: Inbox_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Message>>("list_messages", { arg }, options),
+	authorizeMaterial: (arg: Authorization, options?: InvokeOptions) => __TAURI_INVOKE<number>("authorize_material", { arg }, options),
+	linkMatter: (arg: Link, options?: InvokeOptions) => __TAURI_INVOKE<number>("link_matter", { arg }, options),
+	listDeadlines: (arg: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Deadline_Serialize>>("list_deadlines", { arg }, options),
+	ackDeadline: (arg: Ack, options?: InvokeOptions) => __TAURI_INVOKE<number>("ack_deadline", { arg }, options),
+	previewCodexManifest: (arg: Selection, options?: InvokeOptions) => __TAURI_INVOKE<Preview>("preview_codex_manifest", { arg }, options),
+	confirmOpinion: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("confirm_opinion", { arg }, options),
 };
 
 /** Built-in Tauri events */
@@ -48,12 +80,358 @@ export const tauriEvents = {
 };
 
 /* Types */
-export type Fault = "denied" | "unavailable" | "protocol" | "timeout" | "storage";
+export type Account = {
+	id: string,
+	active: boolean,
+	generation: number,
+	fence: number,
+};
+
+export type Accounts = {
+	mode: string,
+	locked: boolean,
+	accounts: Account[],
+};
+
+export type Ack = {
+	id: string,
+	revision: number,
+};
+
+export type ActionItem = {
+	id: string,
+	label: string,
+	state: string,
+	priority: number,
+	requires: string[],
+};
+
+export type Approval = {
+	id: string,
+	state: ScopeState,
+	days: number,
+	version: number,
+};
+
+export type AuthorityPool = "verified_current" | "pending_lead" | "historical_only";
+
+export type Authorization = {
+	source: SourceRef,
+	material: Material,
+	allow: boolean,
+};
+
+export type BackupInput = {
+	path: string,
+	passphrase: RecoveryPass,
+};
+
+export type BackupRecord = BackupRecord_Serialize | BackupRecord_Deserialize;
+
+export type BackupRecord_Deserialize = {
+	filename: string,
+	created_at_ms: string,
+	digest: string,
+	managed: boolean,
+	verified_at_ms?: string | null,
+	objects: number,
+	head_seq: string,
+};
+
+export type BackupRecord_Serialize = {
+	filename: string,
+	created_at_ms: string,
+	digest: string,
+	managed: boolean,
+	verified_at_ms: string | null,
+	objects: number,
+	head_seq: string,
+};
+
+export type BoxRect = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+};
+
+export type Callback = {
+	state: string,
+	code: string,
+};
+
+export type Card = Card_Serialize | Card_Deserialize;
+
+export type Card_Deserialize = {
+	id: string,
+	matter: string,
+	title: string,
+	internal: boolean,
+	artifact: string,
+	decision: string,
+	state: string,
+	comm?: string | null,
+	mode?: string | null,
+	derived?: string | null,
+	target?: Recipient | null,
+	version: number,
+};
+
+export type Card_Serialize = {
+	id: string,
+	matter: string,
+	title: string,
+	internal: boolean,
+	artifact: string,
+	decision: string,
+	state: string,
+	comm: string | null,
+	mode: string | null,
+	derived: string | null,
+	target: Recipient | null,
+	version: number,
+};
+
+export type Case = Case_Serialize | Case_Deserialize;
+
+export type Case_Deserialize = {
+	id: string,
+	title: string,
+	version: number,
+	state: string,
+	progress: string,
+	next: string,
+	due?: string | null,
+};
+
+export type Case_Serialize = {
+	id: string,
+	title: string,
+	version: number,
+	state: string,
+	progress: string,
+	next: string,
+	due: string | null,
+};
+
+export type Category = "statute" | "company_policy" | "business_rule" | "contract_template" | "internal_precedent" | "unknown";
+
+export type Change = Change_Serialize | Change_Deserialize;
+
+export type Change_Deserialize = {
+	version: Version_Deserialize,
+	impacted: Impact[],
+};
+
+export type Change_Serialize = {
+	version: Version_Serialize,
+	impacted: Impact[],
+};
+
+export type Changes = {
+	progress: string,
+	next: string,
+};
+
+export type Citation = {
+	chunk_id: string,
+	version_id: string,
+	title: string,
+	clause_path: string,
+	text_sha256: string,
+	cited_pool: AuthorityPool,
+	current_pool: AuthorityPool,
+	current: boolean,
+};
+
+export type Claim = {
+	text: string,
+	source_refs: string[],
+};
+
+export type Deadline = Deadline_Serialize | Deadline_Deserialize;
+
+export type Deadline_Deserialize = {
+	id: string,
+	matter: string,
+	revision: number,
+	due: string,
+	pre?: string | null,
+	overdue: boolean,
+	missed: boolean,
+	acked: boolean,
+};
+
+export type Deadline_Serialize = {
+	id: string,
+	matter: string,
+	revision: number,
+	due: string,
+	pre: string | null,
+	overdue: boolean,
+	missed: boolean,
+	acked: boolean,
+};
+
+export type Desk = Desk_Serialize | Desk_Deserialize;
+
+export type Desk_Deserialize = {
+	cases: Case_Deserialize[],
+	reviews: Card_Deserialize[],
+	proposals: Proposal[],
+	api: boolean,
+};
+
+export type Desk_Serialize = {
+	cases: Case_Serialize[],
+	reviews: Card_Serialize[],
+	proposals: Proposal[],
+	api: boolean,
+};
+
+export type Detail = {
+	artifact_id: string,
+	package_id: string,
+	run_id: string,
+	question: Question,
+	opinion: Opinion,
+	citations: Citation[],
+	archive_hash: string,
+	archived: boolean,
+	replayed: boolean,
+};
+
+export type DirectChat = {
+	account: string,
+	chat_id: string,
+	name: string,
+};
+
+export type Dossier = Dossier_Serialize | Dossier_Deserialize;
+
+export type Dossier_Deserialize = {
+	actions: ActionItem[],
+	letters: Letter_Deserialize[],
+};
+
+export type Dossier_Serialize = {
+	actions: ActionItem[],
+	letters: Letter_Serialize[],
+};
+
+export type Draft = Draft_Serialize | Draft_Deserialize;
+
+export type Draft_Deserialize = {
+	matter: string,
+	target: SourceRef,
+	body: string,
+	parent?: string | null,
+	previous?: string | null,
+};
+
+export type Draft_Serialize = {
+	matter: string,
+	target: SourceRef,
+	body: string,
+	parent: string | null,
+	previous: string | null,
+};
+
+export type DrillReport = {
+	rto_ms: string,
+	objects: number,
+	head_seq: string,
+	head_hash: string,
+	db_id: string,
+	restored: boolean,
+	revoked: number,
+};
+
+export type EditKind = "ReplaceText" | "InsertAfter" | "DeleteText" | "AddCommentOnly";
+
+export type Excerpt = Excerpt_Serialize | Excerpt_Deserialize;
+
+export type Excerpt_Deserialize = {
+	citation: Citation,
+	text: string,
+	byte_start: number,
+	byte_end: number,
+	paragraph_start: number,
+	paragraph_end: number,
+	paragraph_index: number,
+	highlights: Span[],
+	valid_from?: string | null,
+	valid_until?: string | null,
+};
+
+export type Excerpt_Serialize = {
+	citation: Citation,
+	text: string,
+	byte_start: number,
+	byte_end: number,
+	paragraph_start: number,
+	paragraph_end: number,
+	paragraph_index: number,
+	highlights: Span[],
+	valid_from: string | null,
+	valid_until: string | null,
+};
+
+export type Fault = "rollback_detected" | "ledger_diverged" | "checkpoint_invalid" | "bad_backup" | "non_empty" | "protected" | "round_trip" | "auth_cancelled" | "auth_failed" | "spot_required" | "denied" | "unavailable" | "protocol" | "timeout" | "storage" | "input" | "conflict" | "encrypted" | "macro" | "limit" | "invalid_document" | "cassette_miss" | "no_evidence" | "ungrounded" | "runtime";
 
 export type Health = {
 	version: string,
 	schema: number,
 	wal: boolean,
+	live_runtime: boolean,
+};
+
+export type Hit = Hit_Serialize | Hit_Deserialize;
+
+export type Hit_Deserialize = {
+	version: Version_Deserialize,
+	chunk_id: string,
+	clause_path: string,
+	paragraph_index: number,
+	byte_start: number,
+	byte_end: number,
+	text_content: string,
+	text_sha256: string,
+	highlights: Span[],
+	sources: string[],
+	token_estimate: number,
+};
+
+export type Hit_Serialize = {
+	version: Version_Serialize,
+	chunk_id: string,
+	clause_path: string,
+	paragraph_index: number,
+	byte_start: number,
+	byte_end: number,
+	text_content: string,
+	text_sha256: string,
+	highlights: Span[],
+	sources: string[],
+	token_estimate: number,
+};
+
+export type Impact = {
+	artifact_id: string,
+	run_id: string,
+	package_id: string,
+};
+
+export type Inbox = Inbox_Serialize | Inbox_Deserialize;
+
+export type Inbox_Deserialize = {
+	scope: string,
+	page: Page_Deserialize,
+};
+
+export type Inbox_Serialize = {
+	scope: string,
+	page: Page_Serialize,
 };
 
 export type LedgerStatus = LedgerStatus_Serialize | LedgerStatus_Deserialize;
@@ -68,11 +446,460 @@ export type LedgerStatus_Serialize = {
 	first_invalid: string | null,
 };
 
+export type Letter = Letter_Serialize | Letter_Deserialize;
+
+export type Letter_Deserialize = {
+	message: Message,
+	target: Recipient,
+	status: string,
+	old: boolean,
+	at: string,
+	matter?: string | null,
+};
+
+export type Letter_Serialize = {
+	message: Message,
+	target: Recipient,
+	status: string,
+	old: boolean,
+	at: string,
+	matter: string | null,
+};
+
+export type Link = {
+	source: SourceRef,
+	matter: string,
+};
+
+export type Matches = Matches_Serialize | Matches_Deserialize;
+
+export type Matches_Deserialize = {
+	verified_current: Hit_Deserialize[],
+	pending_leads: Hit_Deserialize[],
+	historical_matches: Hit_Deserialize[],
+	historical_as_of?: string | null,
+	excluded: number,
+};
+
+export type Matches_Serialize = {
+	verified_current: Hit_Serialize[],
+	pending_leads: Hit_Serialize[],
+	historical_matches: Hit_Serialize[],
+	historical_as_of: string | null,
+	excluded: number,
+};
+
+export type Material = {
+	id: string,
+	name: string,
+	document: boolean,
+	available: boolean,
+	authorized: boolean,
+	version: number,
+};
+
+export type Message = {
+	source: SourceRef,
+	body: string,
+	materials: Material[],
+};
+
+export type Metadata = Metadata_Serialize | Metadata_Deserialize;
+
+export type Metadata_Deserialize = {
+	version_id: string,
+	restricted: boolean,
+	supersedes_version_id?: string | null,
+	expected_revision: number,
+	category: Category,
+	role: Role,
+	pool: AuthorityPool,
+	valid_from?: string | null,
+	valid_until?: string | null,
+	verified_by?: string | null,
+};
+
+export type Metadata_Serialize = {
+	version_id: string,
+	restricted: boolean,
+	supersedes_version_id: string | null,
+	expected_revision: number,
+	category: Category,
+	role: Role,
+	pool: AuthorityPool,
+	valid_from: string | null,
+	valid_until: string | null,
+	verified_by: string | null,
+};
+
+export type OAuthStart = {
+	url: string,
+};
+
+export type Opinion = {
+	facts: Claim[],
+	issues: Claim[],
+	formal_legal_basis: Claim[],
+	analysis: Claim[],
+	risks: Claim[],
+	recommended_actions: Claim[],
+	missing_information: string[],
+	confidence_percent: number,
+	specialist: Section[],
+};
+
+export type Packet = Packet_Serialize | Packet_Deserialize;
+
+export type Packet_Deserialize = {
+	card: Card_Deserialize,
+	original: string,
+	body: string,
+	digest: string,
+	reason: string,
+	actor: string,
+	at: string,
+	source?: Detail | null,
+	valid: boolean,
+	old: boolean,
+	note: string,
+};
+
+export type Packet_Serialize = {
+	card: Card_Serialize,
+	original: string,
+	body: string,
+	digest: string,
+	reason: string,
+	actor: string,
+	at: string,
+	source: Detail | null,
+	valid: boolean,
+	old: boolean,
+	note: string,
+};
+
+export type Page = Page_Serialize | Page_Deserialize;
+
+export type PageImage = {
+	page_index: number,
+	extraction_kind: string,
+	low_confidence: boolean,
+	bboxes: BoxRect[],
+	png: string,
+};
+
+export type PageResult<T> = PageResult_Serialize<T> | PageResult_Deserialize<T>;
+
+export type PageResult_Deserialize<T> = {
+	items: T[],
+	next_cursor?: string | null,
+};
+
+export type PageResult_Serialize<T> = {
+	items: T[],
+	next_cursor: string | null,
+};
+
+export type Page_Deserialize = {
+	cursor?: string | null,
+	limit: number,
+};
+
+export type Page_Serialize = {
+	cursor: string | null,
+	limit: number,
+};
+
+export type ParagraphHit = {
+	paragraph_index: number,
+	clause_path: string,
+	excerpt: string,
+};
+
+export type ParagraphQuery = {
+	version_id: string,
+	expected: string,
+};
+
+export type Preview = {
+	ticket: string,
+	message_count: number,
+	files: string[],
+	versions: string[],
+	excluded: string[],
+	bytes: number,
+	tokens: number,
+	live: boolean,
+};
+
+export type ProofReport = {
+	db_id: string,
+	latest_seq: string,
+	public_key_hex: string,
+	verified: number,
+	pending: number,
+};
+
+export type Proposal = {
+	id: string,
+	matter: string,
+	changes: Changes,
+	base: number,
+	version: number,
+};
+
+export type Question = {
+	matter: string,
+	question: string,
+	stage: Stage,
+};
+
+export type Recipient = {
+	name: string,
+	kind: string,
+	target_type: string,
+	tail: string,
+	source: SourceRef,
+	conversation: string,
+};
+
+export type RecoveryPass = string;
+
+export type RedlineEdit = {
+	paragraph_index: number,
+	clause_path: string,
+	kind: EditKind,
+	expected: string,
+	replacement: string,
+	comment: string,
+	author: string,
+	utc: string,
+};
+
+export type RedlinePlan = {
+	version_id: string,
+	edits: RedlineEdit[],
+};
+
+export type RedlineResult = {
+	display_name: string,
+	docx: string,
+	markdown: string,
+	preview: string,
+	applied: number,
+	skipped_edits: SkippedEdit[],
+};
+
+export type Report = Report_Serialize | Report_Deserialize;
+
+export type Report_Deserialize = ({ desk: Desk_Deserialize }) & { case?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ case: Dossier_Deserialize }) & { desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ letter: Letter_Deserialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never } | ({ inbox: {
+	items: Letter_Deserialize[],
+	next: string,
+} }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ id: string }) & { case?: never; desk?: never; difference?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ packet: Packet_Deserialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never } | ({ page: PageImage | null }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never } | ({ impacts: Impact[] }) & { case?: never; desk?: never; difference?: never; id?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ matches: string[] }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never } | ({ difference: {
+	before: string,
+	after: string,
+} }) & { case?: never; desk?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | "done";
+
+export type Report_Serialize = ({ desk: Desk_Serialize }) & { case?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ case: Dossier_Serialize }) & { desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ letter: Letter_Serialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never } | ({ inbox: {
+	items: Letter_Serialize[],
+	next: string,
+} }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ id: string }) & { case?: never; desk?: never; difference?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ packet: Packet_Serialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never } | ({ page: PageImage | null }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never } | ({ impacts: Impact[] }) & { case?: never; desk?: never; difference?: never; id?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ matches: string[] }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never } | ({ difference: {
+	before: string,
+	after: string,
+} }) & { case?: never; desk?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | "done";
+
+export type Role = "formal" | "reference";
+
+export type Scope = Scope_Serialize | Scope_Deserialize;
+
+export type ScopeState = "unapproved" | "allowed" | "paused" | "excluded";
+
+export type Scope_Deserialize = {
+	id: string,
+	account: string,
+	name: string,
+	kind: string,
+	state: ScopeState,
+	days: number,
+	version: number,
+	error?: string | null,
+};
+
+export type Scope_Serialize = {
+	id: string,
+	account: string,
+	name: string,
+	kind: string,
+	state: ScopeState,
+	days: number,
+	version: number,
+	error: string | null,
+};
+
+export type Search = Search_Serialize | Search_Deserialize;
+
+export type Search_Deserialize = {
+	query: string,
+	historical_as_of?: string | null,
+	token_budget: number,
+};
+
+export type Search_Serialize = {
+	query: string,
+	historical_as_of: string | null,
+	token_budget: number,
+};
+
+export type Section = {
+	field: string,
+	items: Claim[],
+};
+
+export type Selection = {
+	question: Question,
+	messages: SourceRef[],
+	references: string[],
+};
+
+export type SkippedEdit = {
+	index: number,
+	reason: string,
+};
+
+export type SourceRef = {
+	scope: string,
+	message: string,
+	revision: number,
+};
+
+export type Span = {
+	byte_start: number,
+	byte_end: number,
+};
+
+export type Stage = "contract_review" | "dispute_complaint" | "ip_copyright" | "labor_employment" | "legal_consultation" | "legal_butler";
+
 export type VaultStatus = {
 	cas: boolean,
 	archive: boolean,
 	workspace: boolean,
 };
+
+export type Verdict = {
+	id: string,
+	decision: string,
+	expected: string,
+	body: string,
+	reason: string,
+};
+
+export type Version = Version_Serialize | Version_Deserialize;
+
+export type Version_Deserialize = {
+	low_confidence: boolean,
+	meta: Metadata_Deserialize,
+	title: string,
+	source_filename: string,
+	series: string,
+	revision: number,
+	weight: number,
+	available: boolean,
+	current: boolean,
+	superseded: boolean,
+	blob_hash: string,
+};
+
+export type Version_Serialize = {
+	low_confidence: boolean,
+	meta: Metadata_Serialize,
+	title: string,
+	source_filename: string,
+	series: string,
+	revision: number,
+	weight: number,
+	available: boolean,
+	current: boolean,
+	superseded: boolean,
+	blob_hash: string,
+};
+
+export type Work = Work_Serialize | Work_Deserialize;
+
+export type Work_Deserialize = "desk" | ({ add_deadline: {
+	title: string,
+	due: string,
+} }) & { action?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; bind?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+	filter: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+	source: SourceRef,
+	choice: string,
+	title: string,
+	changes: Changes,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+	id: string,
+	version: number,
+	choice: string,
+	changes: Changes,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+	matter: string,
+	item: string,
+	op: string,
+	value: string,
+} }) & { add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Deserialize }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+	source: SourceRef,
+	attachment: string,
+	filename: string,
+} }) & { action?: never; add_deadline?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+	id: string,
+	api: boolean,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+	comm_id: string,
+	sent_at: string,
+	note: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+	comm_id: string,
+	accepted: boolean,
+	note: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
+
+export type Work_Serialize = "desk" | ({ add_deadline: {
+	title: string,
+	due: string,
+} }) & { action?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; bind?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+	filter: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+	source: SourceRef,
+	choice: string,
+	title: string,
+	changes: Changes,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+	id: string,
+	version: number,
+	choice: string,
+	changes: Changes,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+	matter: string,
+	item: string,
+	op: string,
+	value: string,
+} }) & { add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Serialize }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+	source: SourceRef,
+	attachment: string,
+	filename: string,
+} }) & { action?: never; add_deadline?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+	id: string,
+	api: boolean,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+	comm_id: string,
+	sent_at: string,
+	note: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+	comm_id: string,
+	accepted: boolean,
+	note: string,
+} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

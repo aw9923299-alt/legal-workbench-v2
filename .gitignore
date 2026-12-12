@@ -9,3 +9,14 @@ src-tauri/gen/
 *.sock
 
 /artifacts/m0/
+/artifacts/m1/
+/artifacts/m1-check/
+/artifacts/m2/
+/artifacts/m3/
+/artifacts/m4/
+*.lwbak
+
+# Local UI verification captures
+/artifacts/ui-upgrade/before/m3/
+/artifacts/ui-upgrade/after/m3/
+/artifacts/ui-upgrade/after/m4/

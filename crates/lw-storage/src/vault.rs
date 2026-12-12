@@ -9,25 +9,25 @@ use std::{
 
 #[derive(Clone)]
 pub struct Vault {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 fn denied() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
 }
-fn check_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn check_dir(dir: &Path) -> io::Result<()> {
     let m = dir.symlink_metadata()?;
     if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o777 != 0o700 {
         return Err(denied());
     }
     Ok(())
 }
-fn ensure_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn ensure_dir(dir: &Path) -> io::Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
         _ => check_dir(dir),
     }
 }
-fn regular(path: &Path) -> io::Result<File> {
+pub(crate) fn regular(path: &Path) -> io::Result<File> {
     let f = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -37,12 +37,12 @@ fn regular(path: &Path) -> io::Result<File> {
     }
     Ok(f)
 }
-fn hash_file(path: &Path) -> io::Result<Hash> {
+pub(crate) fn hash_file(path: &Path) -> io::Result<Hash> {
     let mut h = Sha256::new();
     io::copy(&mut regular(path)?, &mut h)?;
     Ok(h.finalize().into())
 }
-fn verify(path: &Path, id: Hash) -> io::Result<()> {
+pub(crate) fn verify(path: &Path, id: Hash) -> io::Result<()> {
     let m = path.symlink_metadata()?;
     if !m.is_file() || m.mode() & 0o777 != 0o444 || hash_file(path)? != id {
         return Err(io::ErrorKind::InvalidData.into());
@@ -90,14 +90,14 @@ fn copy_exclusive(source: &Path, temp: &Path) -> io::Result<()> {
 impl Vault {
     pub fn open(root: &Path) -> io::Result<Self> {
         ensure_dir(root)?;
-        for zone in ["cas", "archive", "workspace", "workspace/Dropzone"] {
+        for zone in ["cas", "archive", "workspace", "workspace/dropzone"] {
             ensure_dir(&root.join(zone))?
         }
         Ok(Self { root: root.into() })
     }
     pub fn inspect(&self) -> io::Result<()> {
         check_dir(&self.root)?;
-        for zone in ["cas", "archive", "workspace", "workspace/Dropzone"] {
+        for zone in ["cas", "archive", "workspace", "workspace/dropzone"] {
             check_dir(&self.root.join(zone))?
         }
         Ok(())
@@ -108,9 +108,18 @@ impl Vault {
         id: Hash,
         stage: impl FnOnce(&Path) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.publish_as(zone, id, "", stage)
+    }
+    fn publish_as(
+        &self,
+        zone: &str,
+        id: Hash,
+        suffix: &str,
+        stage: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
         self.inspect()?;
         let dir = self.root.join(zone);
-        let dest = dir.join(hex::encode(id));
+        let dest = dir.join(format!("{}{suffix}", hex::encode(id)));
         let tmp = tempfile::Builder::new()
             .prefix(".incoming-")
             .tempdir_in(&dir)?;
@@ -132,13 +141,42 @@ impl Vault {
     }
     pub fn import_drop(&self, name: &str) -> io::Result<Hash> {
         self.inspect()?;
-        if name.is_empty() || name.contains('/') || matches!(name, "." | "..") {
+        if name.is_empty()
+            || name.len() > 240
+            || name.starts_with('.')
+            || name.contains(['/', '\\', ':'])
+            || name.chars().any(char::is_control)
+        {
             return Err(denied());
         }
-        let src = self.root.join("workspace/Dropzone").join(name);
+        let src = self.root.join("workspace/dropzone").join(name);
+        let src_meta = regular(&src)?.metadata()?;
+        if src_meta.nlink() != 1 || src_meta.uid() != unsafe { libc::geteuid() } {
+            return Err(denied());
+        }
+        if src_meta.len()
+            > (if lw_parser::visual(name) {
+                lw_parser::MAX_VISUAL
+            } else {
+                lw_parser::MAX_FILE
+            }) as u64
+        {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
         let id = hash_file(&src)?;
         self.publish("cas", id, |temp| clone_or_copy(&src, temp))?;
         Ok(id)
+    }
+    pub fn archive_path(&self, id: Hash) -> PathBuf {
+        self.root
+            .join("archive")
+            .join(format!("{}.md", hex::encode(id)))
+    }
+    pub fn archive_markdown(&self, id: Hash) -> io::Result<()> {
+        self.inspect()?;
+        let src = self.root.join("cas").join(hex::encode(id));
+        verify(&src, id)?;
+        self.publish_as("archive", id, ".md", |tmp| clone_or_copy(&src, tmp))
     }
     pub fn archive(&self, id: Hash) -> io::Result<()> {
         self.inspect()?;
@@ -170,9 +208,11 @@ impl BlobStore for Vault {
             return Err(PortError::Integrity);
         }
         let mut data = Vec::new();
-        file.read_to_end(&mut data)
+        Read::by_ref(&mut file)
+            .take(lw_parser::MAX_VISUAL as u64 + 1)
+            .read_to_end(&mut data)
             .map_err(|_| PortError::Unavailable)?;
-        if sha256(&data) != id {
+        if data.len() > lw_parser::MAX_VISUAL || sha256(&data) != id {
             return Err(PortError::Integrity);
         }
         Ok(Redacted::new(data))

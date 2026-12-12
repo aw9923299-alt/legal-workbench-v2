@@ -1,5 +1,9 @@
 //! Pure values and ports. No global clock, entropy, database or transport.
 #![forbid(unsafe_code)]
+mod preservation;
+pub use preservation::*;
+mod knowledge;
+pub use knowledge::*;
 mod review;
 pub use review::*;
 use sha2::{Digest, Sha256};
@@ -16,6 +20,14 @@ pub fn sha256(bytes: &[u8]) -> Hash {
 /// ```compile_fail
 /// use lw_kernel::Redacted;
 /// serde_json::to_string(&Redacted::new("secret")).unwrap();
+/// ```
+/// ```compile_fail
+/// let secret=lw_kernel::Redacted::new(String::from("secret"));
+/// let _: &String=&secret;
+/// ```
+/// ```compile_fail
+/// let secret=lw_kernel::Redacted::new(String::from("secret"));
+/// let _: &String=secret.as_ref();
 /// ```
 pub struct Redacted<T>(T);
 impl<T> Redacted<T> {
@@ -80,28 +92,40 @@ impl Delivery {
     }
 }
 /// ```compile_fail
-/// use lw_kernel::{InternalOpinion,FeishuTransport};
-/// fn leak(t:&dyn FeishuTransport, internal:InternalOpinion) { t.dispatch(internal); }
+/// use lw_kernel::{InternalOpinion,DispatchTransport};
+/// fn leak(t:&dyn DispatchTransport, internal:InternalOpinion) { t.dispatch(internal); }
 /// ```
 /// ```compile_fail
-/// use lw_kernel::{ExternalDraft,FeishuTransport};
-/// fn bypass(t:&dyn FeishuTransport, draft:ExternalDraft) { t.dispatch(draft); }
+/// use lw_kernel::{ExternalDraft,DispatchTransport};
+/// fn bypass(t:&dyn DispatchTransport, draft:ExternalDraft) { t.dispatch(draft); }
 /// ```
-pub trait FeishuTransport: Send + Sync {
+pub trait DispatchTransport: Send + Sync {
     fn dispatch(&self, approved: ApprovedExternalDispatch) -> Delivery;
 }
 
-/// Only jobs with a real M0 handler are admitted. No generic event string.
+/// Only jobs with a registered handler are admitted. No generic event string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobKind {
     VerifyLedger,
     InspectVault,
+    RecoverArchives,
+    ScanDeadlines,
+    SyncScope,
+    CodexOpinion,
 }
 impl JobKind {
     pub const fn key(self) -> &'static str {
         match self {
             Self::VerifyLedger => "verify_ledger",
             Self::InspectVault => "inspect_vault",
+            Self::RecoverArchives => "recover_archives",
+            Self::ScanDeadlines => "scan_deadlines",
+            Self::SyncScope => "sync_scope",
+            Self::CodexOpinion => "codex_opinion",
         }
     }
 }
+mod local;
+pub use local::*;
+mod work;
+pub use work::*;

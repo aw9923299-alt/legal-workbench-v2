@@ -5,6 +5,13 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+zeroize.workspace=true
+tempfile.workspace=true
+lw-integrations.workspace=true
+lw-parser.workspace = true
+lw-runtime.workspace = true
+hex.workspace = true
+serde_json.workspace = true
 lw-kernel.workspace = true
 lw-storage.workspace = true
 lw-macos.workspace = true

@@ -1,0 +1,189 @@
+use crate::*;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+macro_rules! value{
+ ($n:ident{$($f:ident:$t:ty),+})=>{
+ #[derive(Clone,Debug,PartialEq,Serialize,Deserialize,Type)]
+ #[serde(deny_unknown_fields)]
+ pub struct $n{$(pub $f:$t),+}
+ }
+}
+value!(BoxRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64
+});
+value!(VisualLine{text:String,bboxes:Vec<BoxRect>});
+value!(VisualPage{width:f64,height:f64,extraction_kind:String,confidence:f64,low_confidence:bool,lines:Vec<VisualLine>});
+value!(PageImage{page_index:u32,extraction_kind:String,low_confidence:bool,bboxes:Vec<BoxRect>,png:String});
+#[derive(Debug, PartialEq, Eq)]
+pub enum VisualError {
+    Encrypted,
+    Invalid,
+    Limit,
+}
+pub trait PdfOcrBackend: Send + Sync {
+    fn extract(&self, data: &[u8], pdf: bool) -> Result<Vec<VisualPage>, VisualError>;
+    fn render(&self, data: &[u8], pdf: bool, index: u32) -> Result<String, VisualError>;
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum AuthError {
+    AuthCancelled,
+    AuthFailed,
+}
+pub enum Method {
+    TouchId,
+    DevicePassword,
+    DeviceOwner,
+    TestMock,
+}
+pub struct LocalAuthReceipt {
+    binding: Hash,
+    at: i64,
+    method: Method,
+}
+impl LocalAuthReceipt {
+    pub fn check(self, binding: Hash, now: i64) -> Result<&'static str, AuthError> {
+        if binding != self.binding || !(0..=60000).contains(&now.saturating_sub(self.at)) {
+            return Err(AuthError::AuthFailed);
+        }
+        Ok(match self.method {
+            Method::TouchId => "touch_id",
+            Method::DevicePassword => "device_password",
+            Method::DeviceOwner => "device_owner",
+            Method::TestMock => "test_mock",
+        })
+    }
+}
+pub trait BiometricAuth: Send + Sync {
+    fn verify(&self, prompt: &str) -> Result<Method, AuthError>;
+    fn authenticate(
+        &self,
+        prompt: &str,
+        binding: Hash,
+        clock: &dyn Clock,
+    ) -> Result<LocalAuthReceipt, AuthError> {
+        let method = self.verify(prompt)?;
+        Ok(LocalAuthReceipt {
+            method,
+            binding,
+            at: clock.unix_ms(),
+        })
+    }
+}
+pub struct FakeAuthProvider;
+impl BiometricAuth for FakeAuthProvider {
+    fn verify(&self, _: &str) -> Result<Method, AuthError> {
+        Ok(Method::TestMock)
+    }
+}
+
+value!(Recipient {
+    name: String,
+    kind: String,
+    target_type: String,
+    tail: String,
+    source: SourceRef,
+    conversation: String
+});
+value!(Letter{message:Message,target:Recipient,status:String,old:bool,at:String,matter:Option<String>});
+value!(Case{id:String,title:String,version:u32,state:String,progress:String,next:String,due:Option<String>});
+value!(ActionItem{id:String,label:String,state:String,priority:u32,requires:Vec<String>});
+value!(Changes {
+    progress: String,
+    next: String
+});
+value!(Proposal {
+    id: String,
+    matter: String,
+    changes: Changes,
+    base: u32,
+    version: u32
+});
+value!(Card{id:String,matter:String,title:String,internal:bool,artifact:String,decision:String,state:String,comm:Option<String>,mode:Option<String>,derived:Option<String>,target:Option<Recipient>,version:u32});
+value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool});
+value!(Dossier{actions:Vec<ActionItem>,letters:Vec<Letter>});
+value!(Packet{card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
+value!(Draft{matter:String,target:SourceRef,body:String,parent:Option<String>,previous:Option<String>});
+value!(Verdict {
+    id: String,
+    decision: String,
+    expected: String,
+    body: String,
+    reason: String
+});
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Work {
+    Desk,
+    AddDeadline {
+        title: String,
+        due: String,
+    },
+    Case(String),
+    Inbox {
+        filter: String,
+        cursor: String,
+    },
+    Triage {
+        source: SourceRef,
+        choice: String,
+        title: String,
+        changes: Changes,
+    },
+    Proposal {
+        id: String,
+        version: u32,
+        choice: String,
+        changes: Changes,
+    },
+    Action {
+        matter: String,
+        item: String,
+        op: String,
+        value: String,
+    },
+    Draft(Draft),
+    Review(Verdict),
+    Packet(String),
+    Check(SourceRef),
+    Letter(SourceRef),
+    Bind {
+        source: SourceRef,
+        attachment: String,
+        filename: String,
+    },
+    Deliver {
+        id: String,
+        api: bool,
+    },
+    ConfirmManualHandoff {
+        comm_id: String,
+        sent_at: String,
+        note: String,
+    },
+    ReconcileUnknownCommunication {
+        comm_id: String,
+        accepted: bool,
+        note: String,
+    },
+    Matches(String),
+    Page(String),
+    Impacts(String),
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum Report {
+    Desk(Desk),
+    Case(Dossier),
+    Letter(Box<Letter>),
+    Inbox { items: Vec<Letter>, next: String },
+    Id(String),
+    Packet(Box<Packet>),
+    Page(Option<PageImage>),
+    Impacts(Vec<Impact>),
+    Matches(Vec<String>),
+    Difference { before: String, after: String },
+    Done,
+}

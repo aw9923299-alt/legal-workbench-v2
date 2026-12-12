@@ -1,5 +1,13 @@
 # RFC-001　单机法务引擎架构
 
+> M4 当前约束见 [ADR-004](ADR-004-m4-redline-backup-checkpoints.md)、[收官验收](M4-verification.md) 与 [发布及恢复手册](M4-release-runbook.md)。数据库为 v5，增加原生 Word 红线副本、认证加密备份、恢复演练及签名检查点。决策 4A 仅提供 Dropzone 批量迁入，不实现 PostgreSQL 全量迁库。下文涉及旧库迁移的历史计划由此取代。
+>
+> M3 历史基线见 [ADR-003](ADR-003-m3-dispatch-ocr-workbench.md)、[M3 验收](M3-verification.md) 与 [隔离联调手册](M3-staging-runbook.md)。该阶段数据库为 v4，新增办件、复核、双轨交付和 PDFKit / Vision 原页核验。
+>
+> M2 历史基线见 [ADR-002](ADR-002-m2-sync-deadlines-codex.md) 和 [M2 验收](M2-verification.md)，涵盖个人只读 OAuth、硬期限、休眠、模型预览与确定性仿真。该阶段数据库为 v3。
+>
+> M1 增补见 [ADR-001](ADR-001-m1-decisions.md) 和 [M1 验收](M1-verification.md)。下文为 M0 历史基线。
+
 **M0 定稿 · 2026-12-12 · Apple M1 / 16 GB / macOS / APFS**
 
 本 RFC 只约束 v2。v1 只读基线为 `01cde456b47520d5cc5ab120f9f9363d84584f7d`，参考同日《架构、性能与可靠性重审》《产品功能与端到端业务审计》和 v1 的正式设计、交接文档、四份 Agent 源码。审计中的反例用于设计回归条件，不代表已发生线上事故。v2 独立建库，未触碰原库、原 LaunchAgent 或真实材料。

@@ -4,8 +4,10 @@ use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, Payload},
 };
+mod preservation;
 pub use lw_kernel::KeyProvider;
 use lw_kernel::{PortError, Redacted, RngSource, SecretBytes};
+pub use preservation::*;
 use thiserror::Error;
 use zeroize::Zeroizing;
 

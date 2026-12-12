@@ -4,6 +4,11 @@ use std::fmt;
 
 #[derive(Clone, Eq, PartialEq, Serialize)]
 pub struct NonEmptyText(String);
+impl<'de> serde::Deserialize<'de> for NonEmptyText {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::new(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
 impl NonEmptyText {
     pub fn new(text: impl Into<String>) -> Result<Self, PortError> {
         let text = text.into();
@@ -21,18 +26,13 @@ impl fmt::Debug for NonEmptyText {
         f.write_str("[REDACTED]")
     }
 }
-#[derive(Clone, Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub enum DispatchTarget {
     ReplyToMessage(NonEmptyText),
     OpenId(NonEmptyText),
 }
-#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
-pub enum AuthorityPool {
-    VerifiedCurrent,
-    PendingLead,
-    HistoricalOnly,
-}
-#[derive(Clone, Serialize)]
+use crate::AuthorityPool;
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub struct KnowledgeVersion {
     pub version: NonEmptyText,
     pub hash: Hash,
@@ -40,6 +40,7 @@ pub struct KnowledgeVersion {
     pub valid_from: Option<i64>,
     pub valid_until: Option<i64>,
     pub formal_role: bool,
+    pub category: crate::Category,
     pub jurisdiction: NonEmptyText,
     pub subject: NonEmptyText,
 }
@@ -54,6 +55,7 @@ impl KnowledgeVersion {
     ) -> bool {
         authorized
             && self.formal_role
+            && self.category.permits_formal()
             && self.pool == AuthorityPool::VerifiedCurrent
             && self.subject.as_str() == subject
             && self.jurisdiction.as_str() == jurisdiction
@@ -61,18 +63,18 @@ impl KnowledgeVersion {
             && self.valid_until.is_none_or(|end| at < end)
     }
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub struct VersionPin {
     pub version: NonEmptyText,
     pub hash: Hash,
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub struct MessageRevision {
     pub id: NonEmptyText,
     pub revision: u64,
     pub hash: Hash,
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub struct Evidence {
     pub matter: NonEmptyText,
     pub matter_version: u64,
@@ -117,6 +119,10 @@ impl<T: Serialize> EvidenceManifest<T> {
             target,
             digest: sha256(&bytes),
         })
+    }
+    pub fn canonical(&self) -> Result<Vec<u8>, PortError> {
+        serde_json::to_vec(&("lw.manifest.v1", &self.evidence, &self.target))
+            .map_err(|_| PortError::Rejected)
     }
     pub fn digest(&self) -> Hash {
         self.digest
@@ -187,6 +193,18 @@ fn approval_digest(manifest: Hash, body: &NonEmptyText) -> Hash {
     )
 }
 impl ExternalDraft {
+    pub fn derive_from_internal_opinion(
+        internal: &InternalOpinion,
+        target: DispatchTarget,
+        body: NonEmptyText,
+    ) -> Result<Self, PortError> {
+        let manifest = EvidenceManifest::freeze(internal.manifest.evidence().clone(), target)?;
+        Ok(Self::new(manifest, body))
+    }
+    pub fn manifest(&self) -> &EvidenceManifest<DispatchTarget> {
+        &self.manifest
+    }
+
     pub fn new(manifest: EvidenceManifest<DispatchTarget>, body: NonEmptyText) -> Self {
         Self { manifest, body }
     }

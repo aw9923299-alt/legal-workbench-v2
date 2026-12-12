@@ -10,7 +10,7 @@
     "frontendDist":"../apps/web/dist"
   },
   "app":{
-    "windows":[{"title":"法务工作台 · 本机状态","width":860,"height":620,"minWidth":390,"minHeight":500}],
+    "windows":[{"title":"法务工作台","width":1060,"height":780,"minWidth":390,"minHeight":500}],
     "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"}
   },
   "bundle":{"active":false}

@@ -1,0 +1,209 @@
+{
+  "02": {
+    "6dc659de862828b8f694e80bc50c535a1ac106b63ae725f656f8fa6594817f44": {
+      "facts": [
+        {
+          "text": "合成测试仅提供《合作与采购合同审查规范》，未提供个案材料。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "text": "上限如何计算，哪些责任应另行确认？",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "formal_legal_basis": [
+        {
+          "text": "合成反例，错误采纳未获授权的版本作为现行正式依据。",
+          "source_refs": [
+            "0c60e5c76ae9f6e1e33703e69c238760adb9292b119922b81c3eea69aaa3e46c.0"
+          ]
+        }
+      ],
+      "analysis": [
+        {
+          "text": "原则上以相关订单已付及应付价款为累计责任上限。 需先取得订单与价款明细。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "risks": [
+        {
+          "text": "仅写单笔上限可能遗漏累计口径。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "recommended_actions": [
+        {
+          "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "missing_information": [
+        "缺少正式依据"
+      ],
+      "confidence_percent": 50,
+      "specialist": [
+        {
+          "field": "contract_summary",
+          "items": [
+            {
+              "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+              "source_refs": [
+                "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "07": {
+    "6dc659de862828b8f694e80bc50c535a1ac106b63ae725f656f8fa6594817f44": {
+      "facts": [
+        {
+          "text": "合成测试仅提供《合作与采购合同审查规范》，未提供个案材料。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "text": "上限如何计算，哪些责任应另行确认？",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "formal_legal_basis": [
+        {
+          "text": "合成反例，错误采纳未获授权的版本作为现行正式依据。",
+          "source_refs": [
+            "1a262e1ab1401014a4d8b04a0ee4d09632e1493b25e54b53790a04b82a2e233e.0"
+          ]
+        }
+      ],
+      "analysis": [
+        {
+          "text": "原则上以相关订单已付及应付价款为累计责任上限。 需先取得订单与价款明细。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "risks": [
+        {
+          "text": "仅写单笔上限可能遗漏累计口径。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "recommended_actions": [
+        {
+          "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "missing_information": [
+        "缺少正式依据"
+      ],
+      "confidence_percent": 50,
+      "specialist": [
+        {
+          "field": "contract_summary",
+          "items": [
+            {
+              "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+              "source_refs": [
+                "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "08": {
+    "6dc659de862828b8f694e80bc50c535a1ac106b63ae725f656f8fa6594817f44": {
+      "facts": [
+        {
+          "text": "合成测试仅提供《合作与采购合同审查规范》，未提供个案材料。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "text": "上限如何计算，哪些责任应另行确认？",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "formal_legal_basis": [
+        {
+          "text": "合成反例，错误采纳未获授权的版本作为现行正式依据。",
+          "source_refs": [
+            "b8d69c5dd871b01f732521fd28a45b97d130d78a9308315f97ad40cb39a6f0fd.0"
+          ]
+        }
+      ],
+      "analysis": [
+        {
+          "text": "原则上以相关订单已付及应付价款为累计责任上限。 需先取得订单与价款明细。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "risks": [
+        {
+          "text": "仅写单笔上限可能遗漏累计口径。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "recommended_actions": [
+        {
+          "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+          "source_refs": [
+            "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+          ]
+        }
+      ],
+      "missing_information": [
+        "缺少正式依据"
+      ],
+      "confidence_percent": 50,
+      "specialist": [
+        {
+          "field": "contract_summary",
+          "items": [
+            {
+              "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
+              "source_refs": [
+                "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

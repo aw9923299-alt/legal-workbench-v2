@@ -8,7 +8,7 @@ pub struct Ledger {
     pub checked: i64,
     pub first_invalid: Option<i64>,
 }
-fn event_hash(prev: &[u8], seq: i64, at: i64, action: &str, object: &[u8]) -> Hash {
+pub(crate) fn event_hash(prev: &[u8], seq: i64, at: i64, action: &str, object: &[u8]) -> Hash {
     Sha256::new()
         .chain_update(b"lw.audit.v1")
         .chain_update(prev)
@@ -52,47 +52,51 @@ pub(crate) async fn append(
 impl Store {
     pub async fn verify_ledger(&self) -> Result<Ledger> {
         let mut tx = self.readers.begin().await?;
-        let high: i64 = sqlx::query_scalar(
-            "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='audit_events'),0)",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let mut prev = [0u8; 32];
-        let mut count = 0i64;
-        loop {
-            let rows = sqlx::query("SELECT * FROM audit_events WHERE seq>? ORDER BY seq LIMIT 256")
-                .bind(count)
-                .fetch_all(&mut *tx)
-                .await?;
-            if rows.is_empty() {
-                break;
-            }
-            for row in rows {
-                let seq: i64 = row.try_get("seq")?;
-                let hash = event_hash(
-                    &prev,
-                    seq,
-                    row.try_get("at_ms")?,
-                    row.try_get("action")?,
-                    row.try_get("object_hash")?,
-                );
-                if seq != count + 1
-                    || row.try_get::<&[u8], _>("prev_hash")? != prev
-                    || row.try_get::<&[u8], _>("event_hash")? != hash
-                {
-                    return Ok(Ledger {
-                        checked: count,
-                        first_invalid: Some(count + 1),
-                    });
-                }
-                prev = hash;
-                count = seq;
-            }
-        }
+        let result = verify(&mut tx).await?;
         tx.commit().await?;
-        Ok(Ledger {
-            checked: count,
-            first_invalid: (count == 0 || count != high).then_some(count + 1),
-        })
+        Ok(result)
     }
+}
+pub(crate) async fn verify(tx: &mut SqliteConnection) -> Result<Ledger> {
+    let high: i64 = sqlx::query_scalar(
+        "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='audit_events'),0)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut prev = [0u8; 32];
+    let mut count = 0i64;
+    loop {
+        let rows = sqlx::query("SELECT * FROM audit_events WHERE seq>? ORDER BY seq LIMIT 256")
+            .bind(count)
+            .fetch_all(&mut *tx)
+            .await?;
+        if rows.is_empty() {
+            break;
+        }
+        for row in rows {
+            let seq: i64 = row.try_get("seq")?;
+            let hash = event_hash(
+                &prev,
+                seq,
+                row.try_get("at_ms")?,
+                row.try_get("action")?,
+                row.try_get("object_hash")?,
+            );
+            if seq != count + 1
+                || row.try_get::<&[u8], _>("prev_hash")? != prev
+                || row.try_get::<&[u8], _>("event_hash")? != hash
+            {
+                return Ok(Ledger {
+                    checked: count,
+                    first_invalid: Some(count + 1),
+                });
+            }
+            prev = hash;
+            count = seq;
+        }
+    }
+    Ok(Ledger {
+        checked: count,
+        first_invalid: (count == 0 || count != high).then_some(count + 1),
+    })
 }

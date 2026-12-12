@@ -10,6 +10,7 @@ fn knowledge() -> KnowledgeVersion {
         valid_from: Some(5),
         valid_until: Some(20),
         formal_role: true,
+        category: Category::CompanyPolicy,
         jurisdiction: t("CN"),
         subject: t("tenant"),
     }

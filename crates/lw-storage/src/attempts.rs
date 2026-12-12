@@ -3,10 +3,10 @@ use lw_kernel::{Hash, sha256};
 use sqlx::Connection;
 
 pub struct Lease {
-    run: String,
+    pub(crate) run: String,
     number: i64,
     token: [u8; 16],
-    manifest: Hash,
+    pub(crate) manifest: Hash,
 }
 impl Store {
     pub async fn claim(
@@ -24,7 +24,7 @@ impl Store {
         let mut tx = w.begin().await?;
         let (current, state): (i64, String) = sqlx::query_as(
             "SELECT current_attempt,state FROM agent_runs
-            WHERE id=? AND manifest_hash=? AND state IN ('queued','running')",
+            WHERE (SELECT slept_at FROM power_state) IS NULL AND id=? AND manifest_hash=? AND state IN ('queued','running')",
         )
         .bind(run)
         .bind(manifest.as_slice())
@@ -71,6 +71,49 @@ impl Store {
         }
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
+        lease.commit(&mut tx, now).await?;
+        tx.commit().await.map_err(Error::from)
+    }
+    pub async fn heartbeat(&self, l: &Lease, now: i64) -> Result<()> {
+        let n=sqlx::query("UPDATE agent_attempts SET expires_at=? WHERE run_id=? AND attempt=? AND lease_token=? AND state='running' AND expires_at>? AND EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND current_attempt=? AND state='running' AND manifest_hash=?)")
+     .bind(now+5000).bind(&l.run).bind(l.number).bind(l.token.as_slice()).bind(now).bind(&l.run).bind(l.number).bind(l.manifest.as_slice())
+     .execute(&mut *self.writer.lock().await).await?;
+        if n.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+    pub async fn fail(&self, l: &Lease, now: i64) -> Result<()> {
+        let mut w = self.writer.lock().await;
+        let mut tx = w.begin().await?;
+        let n=sqlx::query("UPDATE agent_attempts SET state='failed' WHERE run_id=? AND attempt=? AND lease_token=? AND state='running'").bind(&l.run).bind(l.number).bind(l.token.as_slice()).execute(&mut *tx).await?;
+        if n.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        sqlx::query("UPDATE agent_runs SET state='failed' WHERE id=? AND current_attempt=? AND state='running'").bind(&l.run).bind(l.number).execute(&mut *tx).await?;
+        ledger::append(&mut tx, now, "attempt.failed", sha256(&l.token)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+impl Lease {
+    pub(crate) async fn require_live(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        now: i64,
+    ) -> Result<()> {
+        let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_attempts a JOIN agent_runs r
+       ON a.run_id=r.id AND a.attempt=r.current_attempt WHERE a.run_id=? AND a.attempt=? AND a.lease_token=?
+       AND a.state='running' AND a.expires_at>? AND r.state='running' AND r.manifest_hash=?)")
+       .bind(&self.run).bind(self.number).bind(self.token.as_slice()).bind(now).bind(self.manifest.as_slice())
+       .fetch_one(tx).await?;
+        if !active {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+    pub(crate) async fn commit(&self, tx: &mut sqlx::SqliteConnection, now: i64) -> Result<()> {
+        let lease = self;
         let changed = sqlx::query(
             "UPDATE agent_attempts SET state='succeeded' WHERE run_id=? AND attempt=?
             AND lease_token=? AND state='running' AND expires_at>?",
@@ -89,8 +132,7 @@ impl Store {
         if run.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
-        ledger::append(&mut tx, now, "attempt.completed", sha256(&lease.token)).await?;
-        tx.commit().await?;
+        ledger::append(tx, now, "attempt.completed", sha256(&lease.token)).await?;
         Ok(())
     }
 }

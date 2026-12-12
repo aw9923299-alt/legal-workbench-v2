@@ -36,14 +36,14 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     let (tmp, s) = db().await;
     s.health().await.unwrap();
     let tables: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_chunks_fts%'",
     )
     .fetch_one(&s.readers)
     .await
     .unwrap();
-    assert_eq!(tables, 19);
+    assert_eq!(tables, 46);
     assert!(
-        sqlx::query("INSERT INTO jobs VALUES('x','verify_ledger','x',0,0,'requested')")
+        sqlx::query("INSERT INTO jobs(id,kind,idempotency_key,available_at,attempt,state) VALUES('x','verify_ledger','x',0,0,'requested')")
             .execute(&s.readers)
             .await
             .is_err()
@@ -51,14 +51,14 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     let mut w = s.writer.lock().await;
     let mut tx = w.begin().await.unwrap();
     for k in [JobKind::InspectVault, JobKind::VerifyLedger] {
-        sqlx::query("INSERT INTO jobs VALUES(?1,?1,?1,0,0,'requested')")
+        sqlx::query("INSERT INTO jobs(id,kind,idempotency_key,available_at,attempt,state) VALUES(?1,?1,?1,0,0,'requested')")
             .bind(k.key())
             .execute(&mut *tx)
             .await
             .unwrap();
     }
     assert!(
-        sqlx::query("INSERT INTO jobs VALUES('x','unhandled','x',0,0,'requested')")
+        sqlx::query("INSERT INTO jobs(id,kind,idempotency_key,available_at,attempt,state) VALUES('x','unhandled','x',0,0,'requested')")
             .execute(&mut *tx)
             .await
             .is_err()
@@ -74,7 +74,7 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     drop(w);
     drop(s);
     let s = Store::open(&tmp.path().join("db"), 102).await.unwrap();
-    assert_eq!(s.verify_ledger().await.unwrap().checked, 1);
+    assert_eq!(s.verify_ledger().await.unwrap().checked, 5);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs")
             .fetch_one(&s.readers)
@@ -127,7 +127,7 @@ async fn disconnect_fences_late_refresh_and_reconnect_preserves_identity() {
     assert_eq!(
         s.verify_ledger().await.unwrap(),
         Ledger {
-            checked: 5,
+            checked: 9,
             first_invalid: None
         }
     );
@@ -153,8 +153,8 @@ async fn audit_failure_rolls_back_token_changes() {
 async fn only_current_unexpired_owner_can_commit_the_frozen_input() {
     let (_tmp, s) = db().await;
     sqlx::raw_sql(
-        "INSERT INTO identities VALUES(zeroblob(16),'t','o',1,0,'active');
-        INSERT INTO evidence_manifests VALUES(zeroblob(32),zeroblob(16),NULL,'{}',0);
+        "INSERT INTO identities(identity_id,tenant_key,open_id,auth_generation,revocation_fence,state) VALUES(x'01010101010101010101010101010101','t','o',1,0,'active');
+        INSERT INTO evidence_manifests VALUES(zeroblob(32),x'01010101010101010101010101010101',NULL,'{}',0);
         INSERT INTO agent_runs VALUES('run',NULL,zeroblob(32),0,'queued','key');",
     )
     .execute(&mut *s.writer.lock().await)
@@ -180,7 +180,7 @@ async fn only_current_unexpired_owner_can_commit_the_frozen_input() {
     assert!(s.complete(&new, [3; 32], 11).await.is_err());
     s.complete(&new, [0; 32], 11).await.unwrap();
     assert!(s.complete(&new, [0; 32], 12).await.is_err());
-    assert_eq!(s.verify_ledger().await.unwrap().checked, 4);
+    assert_eq!(s.verify_ledger().await.unwrap().checked, 8);
 }
 #[tokio::test]
 async fn trigger_and_hash_chain_detect_edit_gap_and_tail_loss() {
@@ -196,11 +196,11 @@ async fn trigger_and_hash_chain_detect_edit_gap_and_tail_loss() {
         let (_tmp, s) = db().await;
         let mut w = s.writer.lock().await;
         let mut tx = w.begin().await.unwrap();
-        for t in 2..=258 {
+        for t in 5..=258 {
             ledger::append(&mut tx, t, "test", [1; 32]).await.unwrap()
         }
         tx.commit().await.unwrap();
-        assert_eq!(s.verify_ledger().await.unwrap().checked, 258);
+        assert_eq!(s.verify_ledger().await.unwrap().checked, 259);
         assert!(sqlx::query(corruption).execute(&mut *w).await.is_err());
         sqlx::raw_sql("DROP TRIGGER audit_no_update; DROP TRIGGER audit_no_delete;")
             .execute(&mut *w)
@@ -213,12 +213,12 @@ async fn trigger_and_hash_chain_detect_edit_gap_and_tail_loss() {
 #[tokio::test]
 async fn independent_hard_dates_survive_soft_replacement_and_limit() {
     let (_tmp, s) = db().await;
-    sqlx::raw_sql("INSERT INTO legal_matters VALUES('m','u','open',1,'{}'),('private','another','open',1,'{}');
+    sqlx::raw_sql("INSERT INTO legal_matters(id,owner,state,version,confirmed_fields) VALUES('m','u','open',1,'{}'),('private','another','open',1,'{}');
         WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<2001)
-        INSERT INTO deadlines SELECT CAST(i AS TEXT),'m',NULL,CAST(i AS TEXT),1,3000-i,'hard',1 FROM n;
-        INSERT INTO deadlines VALUES ('soft','m',NULL,'2001',1,1,'soft',1),('hidden','private',NULL,'x',1,0,'hard',1);
+        INSERT INTO deadlines(id,matter_id,work_item_id,source_key,revision,due_at,kind,active) SELECT CAST(i AS TEXT),'m',NULL,CAST(i AS TEXT),1,3000-i,'hard',1 FROM n;
+        INSERT INTO deadlines(id,matter_id,work_item_id,source_key,revision,due_at,kind,active) VALUES ('soft','m',NULL,'2001',1,1,'soft',1),('hidden','private',NULL,'x',1,0,'hard',1);
         UPDATE deadlines SET active=0 WHERE kind='soft';
-        INSERT INTO deadlines VALUES ('soft2','m',NULL,'2001',2,2,'soft',1);").execute(&mut *s.writer.lock().await).await.unwrap();
+        INSERT INTO deadlines(id,matter_id,work_item_id,source_key,revision,due_at,kind,active) VALUES ('soft2','m',NULL,'2001',2,2,'soft',1);").execute(&mut *s.writer.lock().await).await.unwrap();
     assert_eq!(
         s.next_hard_deadlines("u", 1).await.unwrap(),
         vec![("2001".into(), 999)]
@@ -230,7 +230,7 @@ fn vault_cow_import_and_no_clobber() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("vault");
     let v = Vault::open(&root).unwrap();
-    let src = root.join("workspace/Dropzone/note");
+    let src = root.join("workspace/dropzone/note");
     fs::write(&src, b"evidence").unwrap();
     let id = v.import_drop("note").unwrap();
     assert_eq!(id, sha256(b"evidence"));
@@ -264,7 +264,7 @@ fn vault_refuses_traversal_symlinks_and_replaced_zone() {
     let root = tmp.path().join("vault");
     let v = Vault::open(&root).unwrap();
     fs::write(root.join("workspace/secret"), b"user note").unwrap();
-    symlink("../secret", root.join("workspace/Dropzone/link")).unwrap();
+    symlink("../secret", root.join("workspace/dropzone/link")).unwrap();
     for name in ["../secret", "link", "/etc/passwd", "..", ""] {
         assert!(v.import_drop(name).is_err())
     }
@@ -279,28 +279,28 @@ async fn approved_final_and_only_that_target_can_be_queued_once() {
     let (_tmp, s) = db().await;
     let mut w = s.writer.lock().await;
     sqlx::raw_sql("
-        INSERT INTO identities VALUES(zeroblob(16),'t','o',1,0,'active');
-        INSERT INTO evidence_manifests VALUES(zeroblob(32),zeroblob(16),NULL,'{}',0);
+        INSERT INTO identities(identity_id,tenant_key,open_id,auth_generation,revocation_fence,state) VALUES(x'01010101010101010101010101010101','t','o',1,0,'active');
+        INSERT INTO evidence_manifests VALUES(zeroblob(32),x'01010101010101010101010101010101',NULL,'{}',0);
         INSERT INTO agent_runs VALUES('run',NULL,zeroblob(32),0,'succeeded','key');
         INSERT INTO blobs VALUES(zeroblob(32),1,1,0);
-        INSERT INTO draft_artifacts VALUES('a','run',1,zeroblob(32));
-        INSERT INTO review_packages VALUES('private','a',zeroblob(32),1,'internal',NULL),
-            ('public','a',zeroblob(32),1,'external',zeroblob(32));
-        INSERT INTO review_records VALUES('r1','private','internal','u',1,'as_is',zeroblob(32),NULL,zeroblob(32));
+        INSERT INTO draft_artifacts(id,run_id,revision,body_hash) VALUES('a','run',1,zeroblob(32));
+        INSERT INTO review_packages(id,artifact_id,manifest_hash,version,purpose,target_hash,target_json) VALUES('private','a',zeroblob(32),1,'internal',NULL,NULL),
+            ('public','a',zeroblob(32),1,'external',lw_sha256(json_object('name','n','kind','p2p','tail','123','target_type','reply')),json_object('name','n','kind','p2p','tail','123','target_type','reply'));
+        INSERT INTO review_records(id,package_id,purpose,actor,decided_at,decision,final_hash,diff_summary,approval_hash) VALUES('r1','private','internal','u',1,'as_is',zeroblob(32),NULL,zeroblob(32));
     ").execute(&mut *w).await.unwrap();
-    assert!(sqlx::query("INSERT INTO review_records VALUES('r2','public','external','u',1,'edited',zeroblob(32),'same',zeroblob(32))")
+    assert!(sqlx::query("INSERT INTO review_records(id,package_id,purpose,actor,decided_at,decision,final_hash,diff_summary,approval_hash) VALUES('r2','public','external','u',1,'edited',zeroblob(32),'same',zeroblob(32))")
         .execute(&mut *w).await.is_err());
-    sqlx::query("INSERT INTO review_records VALUES('r2','public','external','u',1,'as_is',zeroblob(32),NULL,zeroblob(32))")
+    sqlx::query("INSERT INTO review_records(id,package_id,purpose,actor,decided_at,decision,final_hash,diff_summary,approval_hash) VALUES('r2','public','external','u',1,'as_is',zeroblob(32),NULL,zeroblob(32))")
         .execute(&mut *w).await.unwrap();
     for (id, pkg, target, body) in [
         ("r1", "private", 0, 0),
         ("r2", "public", 1, 0),
         ("r2", "public", 0, 1),
     ] {
-        assert!(sqlx::query("INSERT INTO communications VALUES('c',?,?,'external',zeroblob(32),?,?,NULL,'queued')")
+        assert!(sqlx::query("INSERT INTO communications(id,review_id,package_id,purpose,approval_hash,final_hash,target_hash,receipt,state) VALUES('c',?,?,'external',zeroblob(32),?,?,NULL,'queued')")
             .bind(id).bind(pkg).bind(vec![body as u8;32]).bind(vec![target as u8;32]).execute(&mut *w).await.is_err());
     }
-    sqlx::raw_sql("INSERT INTO communications VALUES('c','r2','public','external',zeroblob(32),zeroblob(32),zeroblob(32),NULL,'queued');
+    sqlx::raw_sql("INSERT INTO communications(id,review_id,package_id,purpose,approval_hash,final_hash,target_hash,receipt,state) VALUES('c','r2','public','external',zeroblob(32),zeroblob(32),lw_sha256(json_object('name','n','kind','p2p','tail','123','target_type','reply')),NULL,'queued');
         UPDATE communications SET state='sending'; UPDATE communications SET state='unknown';").execute(&mut *w).await.unwrap();
     for stmt in [
         "UPDATE communications SET state='queued'",
@@ -311,12 +311,10 @@ async fn approved_final_and_only_that_target_can_be_queued_once() {
     ] {
         assert!(sqlx::query(stmt).execute(&mut *w).await.is_err());
     }
-    sqlx::raw_sql(
-        "UPDATE communications SET state='not_sent'; UPDATE communications SET state='queued';",
-    )
-    .execute(&mut *w)
-    .await
-    .unwrap();
+    sqlx::raw_sql("UPDATE communications SET state='not_sent',reconciliation_note='未送出';")
+        .execute(&mut *w)
+        .await
+        .unwrap();
 }
 
 #[test]

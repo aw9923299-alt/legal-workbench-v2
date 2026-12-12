@@ -1,13 +1,19 @@
 {
   "name": "legal-workbench-v2",
   "private": true,
-  "workspaces": ["apps/web"],
+  "workspaces": [
+    "apps/web"
+  ],
   "scripts": {
-    "tauri":"tauri",
-    "dev":"npm run dev --workspace apps/web",
-    "build":"npm run build --workspace apps/web",
-    "test":"npm test --workspace apps/web",
-    "bindings":"cargo run --offline --locked -p lw-desktop -- --export-bindings"
+    "tauri": "tauri",
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "typecheck": "npm run typecheck --workspace apps/web",
+    "test": "npm test --workspace apps/web",
+    "bindings": "cargo run --offline --locked -p lw-desktop -- --export-bindings"
   },
-  "devDependencies": { "@tauri-apps/cli": "^2" }
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "playwright-core": "1.66.0"
+  }
 }

@@ -5,9 +5,11 @@
  "scripts": {
   "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
   "build": "tsc --noEmit && vite build",
+  "typecheck": "tsc --noEmit",
   "test": "vitest run"
  },
  "dependencies": {
+  "@ant-design/icons": "5.6.1",
   "@tauri-apps/api": "^2",
   "antd": "^5.24.0",
   "react": "^18.3.1",
