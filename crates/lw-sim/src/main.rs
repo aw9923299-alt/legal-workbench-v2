@@ -460,7 +460,7 @@ async fn scenario(seed: u64) -> Result<()> {
         now(),
     )
     .await?;
-    assert!(!db.deadlines(&first(), &cal, now()).await?.items[0].overdue);
+    assert!(db.deadlines(&first(), &cal, now()).await?.items[0].overdue);
     assert_eq!(db.verify_audit_ledger().await?.first_invalid, None);
     Ok(())
 }

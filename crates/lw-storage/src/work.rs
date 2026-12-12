@@ -141,7 +141,7 @@ impl Store {
     }
     pub async fn desk(&self, api: bool) -> Result<Desk> {
         let mut t = self.readers.begin().await?;
-        let rows=sqlx::query("SELECT *,json_extract(confirmed_fields,'$.progress') progress,json_extract(confirmed_fields,'$.next') nxt,(SELECT min(due_at) FROM deadlines WHERE active=1 AND kind='hard' AND matter_id=m.id AND acked_at IS NULL) due FROM legal_matters m WHERE owner='self' ORDER BY rowid DESC").fetch_all(&mut *t).await?;
+        let rows=sqlx::query("SELECT *,json_extract(confirmed_fields,'$.progress') progress,json_extract(confirmed_fields,'$.next') nxt,(SELECT min(due_at) FROM deadlines WHERE active=1 AND kind='hard' AND matter_id=m.id) due FROM legal_matters m WHERE owner='self' ORDER BY rowid DESC").fetch_all(&mut *t).await?;
         let mut cases = vec![];
         for r in rows {
             cases.push(Case {
@@ -208,7 +208,7 @@ impl Store {
         let mut actions = vec![];
         let mut letters = vec![];
         for r in sqlx::query("SELECT *,(SELECT json_group_array(requires) FROM work_item_dependencies WHERE item=w.id) deps FROM work_items w WHERE matter_id=? ORDER BY priority,id").bind(id).fetch_all(&mut *t).await?{
- actions.push(ActionItem{id:r.try_get("id")?,label:r.try_get("label")?,state:r.try_get("state")?,priority:r.try_get("priority")?,requires:serde_json::from_str(r.try_get("deps")?)?})}
+ actions.push(ActionItem{planned_at:r.try_get::<Option<i64>,_>("planned_at")?.map(|x|x.to_string()),id:r.try_get("id")?,label:r.try_get("label")?,state:r.try_get("state")?,priority:r.try_get("priority")?,requires:serde_json::from_str(r.try_get("deps")?)?})}
         for r in sqlx::query("SELECT DISTINCT scope_id,message_id,revision FROM evidence_links JOIN message_content USING(identity_id,message_id,revision) WHERE matter_id=? ORDER BY revision DESC,message_id").bind(id).fetch_all(&mut *t).await?{
  let s=SourceRef{scope:r.try_get("scope_id")?,message:r.try_get("message_id")?,revision:r.try_get("revision")?};
  match letter(&mut t,&s,Some(id),now).await{Ok(l)=>letters.push(l),Err(Error::Denied)=>(),Err(e)=>return Err(e)}
@@ -358,13 +358,51 @@ impl Store {
             } => {
                 require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM legal_matters WHERE id=? AND state='open' AND owner='self')").bind(matter).fetch_one(&mut *t).await?)?;
                 if op != "add" {
-                    require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM work_items WHERE id=? AND matter_id=? AND state!='done')").bind(item).bind(matter).fetch_one(&mut *t).await?)?
+                    require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM work_items WHERE id=? AND matter_id=? AND state NOT IN ('done','cancelled'))").bind(item).bind(matter).fetch_one(&mut *t).await?)?
                 }
                 match op.as_str() {
-                    "add" if !value.trim().is_empty() => {
+                    "add" if value.len() <= 2048 && !value.trim().is_empty() => {
                         sqlx::query("INSERT INTO work_items(id,matter_id,state,owner,version,label) VALUES(?,?,'open','self',1,?)").bind(&uid).bind(matter).bind(value).execute(&mut *t).await?;
                     }
+                    "edit" if !value.trim().is_empty() && value.len() <= 2048 => {
+                        sqlx::query("UPDATE work_items SET label=?,version=version+1 WHERE id=?")
+                            .bind(value)
+                            .bind(item)
+                            .execute(&mut *t)
+                            .await?;
+                    }
+                    "plan" => {
+                        let plan = if value.is_empty() {
+                            None
+                        } else {
+                            Some(value.parse::<i64>().map_err(|_| Error::Input)?)
+                        };
+                        sqlx::query(
+                            "UPDATE work_items SET planned_at=?,version=version+1 WHERE id=?",
+                        )
+                        .bind(plan)
+                        .bind(item)
+                        .execute(&mut *t)
+                        .await?;
+                    }
+                    "remove" => {
+                        require(
+                            sqlx::query(
+                                "DELETE FROM work_item_dependencies WHERE item=? AND requires=?",
+                            )
+                            .bind(item)
+                            .bind(value)
+                            .execute(&mut *t)
+                            .await?
+                            .rows_affected()
+                                == 1,
+                        )?;
+                    }
+                    "cancel" if !value.trim().is_empty() => {
+                        require(sqlx::query("UPDATE work_items SET state='cancelled',version=version+1 WHERE id=? AND NOT EXISTS(SELECT 1 FROM work_item_dependencies WHERE requires=?)").bind(item).bind(item).execute(&mut *t).await.map_err(|_|Error::Conflict)?.rows_affected()==1)?;
+                    }
                     "depend" => {
+                        require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM work_items WHERE id=? AND state IN ('open','blocked'))").bind(value).fetch_one(&mut *t).await?)?;
                         sqlx::query("INSERT INTO work_item_dependencies VALUES(?,?,?)")
                             .bind(item)
                             .bind(value)
@@ -395,6 +433,24 @@ impl Store {
             }
             _ => return Err(Error::Input),
         };
+        if let Work::Action {
+            matter,
+            item,
+            op,
+            value,
+        } = work
+        {
+            let ref_id = match &result {
+                Report::Id(i) if item.is_empty() => i,
+                _ => item,
+            };
+            sqlx::query("INSERT INTO case_lifecycle_events(matter_id,version,kind,note,at_ms) SELECT matter_id,version,?,label||' '||?,? FROM work_items WHERE id=?").bind(format!("行动 {op}")).bind(value).bind(now).bind(ref_id).execute(&mut *t).await?;
+            sqlx::query("UPDATE legal_matters SET updated_at=? WHERE id=?")
+                .bind(now)
+                .bind(matter)
+                .execute(&mut *t)
+                .await?;
+        }
         ledger::append(
             &mut t,
             now,

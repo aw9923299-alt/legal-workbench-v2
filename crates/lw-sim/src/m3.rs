@@ -261,6 +261,25 @@ pub async fn simulate(seed: u64) -> Result<()> {
             .await
             .is_err()
     );
+    let supplement = db.dossier(&matter, now()).await?.actions[0].id.clone();
+    let close = Work::CaseDisposition {
+        matter_id: matter.clone(),
+        version: 1,
+        state: "closed".into(),
+        reason: "核实".into(),
+    };
+    assert!(db.lifecycle(&close, now()).await.is_err());
+    db.change(
+        &Work::Action {
+            matter: matter.clone(),
+            item: supplement,
+            op: "done".into(),
+            value: String::new(),
+        },
+        now(),
+    )
+    .await?;
+    assert!(db.lifecycle(&close, now()).await.is_err());
     let accepted = seed.is_multiple_of(3);
     db.reconcile_unknown_communication(&a.id, accepted, "人工核查", now())
         .await?;

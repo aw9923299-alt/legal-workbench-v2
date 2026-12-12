@@ -130,5 +130,60 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
         before,
         db.list_knowledge_versions(&first(), now).await?.items
     );
+
+    let first_id = db.register_deadline(&b, "履行", now - 1, now).await?;
+    let key = Ack {
+        id: first_id,
+        revision: 1,
+    };
+    db.ack(&key, now).await?;
+    assert!(
+        db.deadlines(&first(), &Calendar::default(), now)
+            .await?
+            .items[0]
+            .overdue
+    );
+    assert!(
+        db.desk(false)
+            .await?
+            .cases
+            .iter()
+            .any(|m| m.id == b && m.due.is_some())
+    );
+    let op = |state: &str, version| Work::CaseDisposition {
+        matter_id: b.clone(),
+        version,
+        state: state.into(),
+        reason: "合成核对".into(),
+    };
+    assert!(db.lifecycle(&op("closed", 1), now).await.is_err());
+    let revise = Work::ReviseDeadline {
+        key,
+        due: (now - 2).to_string(),
+        reason: "提前纠错".into(),
+    };
+    let new_id = id(db.lifecycle(&revise, now).await?);
+    assert!(db.lifecycle(&revise, now).await.is_err());
+    let Report::Timeline(rows) = db.timeline(&b, 0).await? else {
+        panic!()
+    };
+    assert!(rows[0].active && rows[0].key.revision == 2 && rows[0].key.id == new_id);
+    db.lifecycle(
+        &Work::ResolveDeadline {
+            key: rows[0].key.clone(),
+            status: "fulfilled".into(),
+            note: "已履行".into(),
+            evidence: "回执".into(),
+        },
+        now,
+    )
+    .await?;
+    db.lifecycle(&op("closed", 1), now).await?;
+    let rec = RecordingNotifier::default();
+    db.scan_deadlines(&Calendar::default(), &rec, now).await?;
+    db.lifecycle(&op("archived", 2), now).await?;
+    db.lifecycle(&op("open", 3), now).await?;
+    db.scan_deadlines(&Calendar::default(), &rec, now).await?;
+    assert!(rec.0.lock().unwrap().is_empty());
     Ok(())
 }

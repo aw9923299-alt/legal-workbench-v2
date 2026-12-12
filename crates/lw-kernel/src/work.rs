@@ -8,6 +8,17 @@ macro_rules! value{
  pub struct $n{$(pub $f:$t),+}
  }
 }
+value!(Milestone {
+    key: Ack,
+    title: String,
+    due: String,
+    status: String,
+    kind: String,
+    note: String,
+    evidence: String,
+    at: String,
+    active: bool
+});
 value!(BoxRect {
     x: f64,
     y: f64,
@@ -104,7 +115,7 @@ value!(Segment {
     locator: String
 });
 value!(Case{id:String,info:CaseInfo,intake_at:Option<String>,updated_at:Option<String>,title:String,version:u32,state:String,progress:String,next:String,due:Option<String>});
-value!(ActionItem{id:String,label:String,state:String,priority:u32,requires:Vec<String>});
+value!(ActionItem{id:String,planned_at:Option<String>,label:String,state:String,priority:u32,requires:Vec<String>});
 value!(Changes {
     progress: String,
     next: String
@@ -131,6 +142,37 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    RegisterDeadline {
+        matter_id: String,
+        title: String,
+        due: String,
+    },
+    ReviseDeadline {
+        key: Ack,
+        due: String,
+        reason: String,
+    },
+    ResolveDeadline {
+        key: Ack,
+        status: String,
+        note: String,
+        evidence: String,
+    },
+    SnoozeDeadline {
+        key: Ack,
+        until: String,
+        reason: String,
+    },
+    ListDeadlines {
+        matter_id: String,
+        after: u32,
+    },
+    CaseDisposition {
+        matter_id: String,
+        version: u32,
+        state: String,
+        reason: String,
+    },
     Desk,
     AuthorizeCaseFile {
         matter_id: String,
@@ -219,6 +261,7 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
+    Timeline(Vec<Milestone>),
     Desk(Desk),
     Segments(Vec<Segment>),
     Case(Dossier),

@@ -414,7 +414,7 @@ impl Store {
             "needs_information" | "rejected" => {
                 text(&d.reason)?;
                 if d.decision == "needs_information" {
-                    sqlx::query("INSERT INTO work_items(id,matter_id,state,owner,version,label) VALUES(?,?,'open','self',1,?)").bind(&id).bind(&p.matter).bind(format!("补材料 · {}",d.reason)).execute(&mut *t).await?;
+                    sqlx::query("INSERT INTO work_items(id,matter_id,state,owner,version,label,followup) VALUES(?,?,'open','self',1,?,1)").bind(&id).bind(&p.matter).bind(format!("补材料 · {}",d.reason)).execute(&mut *t).await?;
                 }
                 (None, None, None, Some(&d.reason))
             }

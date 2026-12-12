@@ -134,7 +134,7 @@ test('discovered scope is inert until approved and disappears on lost connection
 });
 test('hard deadline list keeps overdue and missed labels when paging',async()=>{
   vi.mocked(commands.listDeadlines).mockResolvedValueOnce({
-    items:[{id:'a',matter:'合成',revision:1,due:'2026-12-12 14:00',pre:'2026-12-11 09:30',overdue:true,missed:true,acked:false}],next_cursor:'page-2'
+    items:[{id:'a',title:'合成',legacy_ack:false,matter:'合成',revision:1,due:'2026-12-12 14:00',pre:'2026-12-11 09:30',overdue:true,missed:true,acked:false}],next_cursor:'page-2'
   }).mockResolvedValueOnce({items:[],next_cursor:null});
   render(<Status/>);
 

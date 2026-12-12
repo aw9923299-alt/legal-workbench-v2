@@ -24,12 +24,12 @@ export function Deadlines({act,busy,owner,open}:Actions & {owner:(id:string)=>st
     <div className="heading"><h2>硬期限</h2><Button disabled={busy} onClick={()=>act(()=>load())}>刷新期限</Button></div>
     <p className="time">上海时间 · 周末和节假日不顺延。到期前 72、24、2 小时和到期时提醒。</p>
     {rows.map(d=><div className={'row'+(d.overdue?' overdue':'')} key={d.id}>
-      <div><strong>{d.due}</strong>　{d.acked?<Tag>已确认</Tag>:d.overdue?<Tag color="error">已逾期</Tag>:<Tag color="processing">待确认</Tag>}
+      <div><strong>{d.title}　{d.due}</strong>　{d.acked&&<Tag>{d.legacy_ack?"待核实是否已履行":"已知悉"}</Tag>}{d.overdue?<Tag color="error">已逾期</Tag>:<Tag color="processing">未履行</Tag>}
         {d.missed&&<Tag color="warning">休眠期间错过提醒</Tag>}
         <Button type="link" onClick={()=>open(d.matter)}>{owner(d.matter)} · 第 {d.revision} 版</Button>
         {d.pre&&<span>节前或周末前预提醒　{d.pre}</span>}
       </div>
-      {!d.acked&&<Popconfirm title="确认已知悉本版期限？" description="确认会停止本版提醒，截止时间保持不变。" okText="确认知悉" cancelText="取消"
+      {!d.acked&&<Popconfirm title="确认已知悉本版期限？" description="仅记录已阅，提醒和逾期状态保留。" okText="确认知悉" cancelText="取消"
         onConfirm={()=>act(async()=>{await commands.ackDeadline({id:d.id,revision:d.revision});await load()})}>
         <Button disabled={busy}>确认知悉</Button></Popconfirm>}
     </div>)}

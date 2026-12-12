@@ -106,6 +106,24 @@ impl Engine {
                 )
                 .await
                 .map(Report::Id),
+            Work::RegisterDeadline {
+                matter_id,
+                title,
+                due,
+            } => db
+                .register_deadline(
+                    &matter_id,
+                    &title,
+                    due.parse().map_err(|_| Fault::Input)?,
+                    now,
+                )
+                .await
+                .map(Report::Id),
+            Work::ListDeadlines { matter_id, after } => db.timeline(&matter_id, after).await,
+            Work::ReviseDeadline { .. }
+            | Work::ResolveDeadline { .. }
+            | Work::SnoozeDeadline { .. }
+            | Work::CaseDisposition { .. } => db.lifecycle(&arg, now).await,
             Work::Desk => db.desk(enabled).await.map(Report::Desk),
             Work::Case(id) => db.dossier(&id, now).await.map(Report::Case),
             Work::Inbox { filter, cursor } => db.inbox(&filter, &cursor, now).await,
