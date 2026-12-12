@@ -274,6 +274,7 @@ async fn scenario(seed: u64) -> Result<()> {
     };
     db.link_matter(&m.source, &q.matter, now()).await?;
     let mut sel = Selection {
+        matter_id: None,
         question: q.clone(),
         messages: vec![m.source.clone()],
         references: vec![],

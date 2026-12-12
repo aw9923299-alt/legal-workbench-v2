@@ -206,7 +206,7 @@ impl Store {
                 seq,
                 at_ms: r.get("at_ms"),
                 event_hash: hex::encode(r.get::<&[u8], _>("event_hash")),
-                schema_version: 5,
+                schema_version: super::SCHEMA,
                 prev_checkpoint_hash: hex::encode(prev),
                 public_key_hex: String::new(),
                 signature_hex: String::new(),

@@ -62,6 +62,7 @@ pub async fn simulate(seed: u64) -> Result<()> {
     let s = source("m1");
     let title = "合成演示";
     let triage = |source, choice: &str| Work::Triage {
+        matter_id: None,
         source,
         choice: choice.into(),
         title: title.into(),

@@ -20,3 +20,7 @@ src-tauri/gen/
 /artifacts/ui-upgrade/before/m3/
 /artifacts/ui-upgrade/after/m3/
 /artifacts/ui-upgrade/after/m4/
+
+/artifacts/ui-upgrade/before/m5/
+/artifacts/ui-upgrade/after/m5/
+/artifacts/m5/

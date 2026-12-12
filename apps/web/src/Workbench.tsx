@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
 import {CalendarOutlined,InboxOutlined,FolderOpenOutlined,AuditOutlined,ReadOutlined,SettingOutlined,MenuOutlined,RightOutlined,ReloadOutlined} from '@ant-design/icons'
-import {commands,type Fault,type Desk_Serialize as Desk,type Work_Deserialize as Work,type Letter_Serialize as Letter,type Packet_Serialize as Packet,type Card_Serialize as Card,type Proposal,type Case_Serialize as Case,type Dossier_Serialize as Dossier,type PageImage,type Excerpt_Serialize as Excerpt,type SourceRef,type Changes} from './bindings'
+import {commands,type Fault as ApiFault,type Desk_Serialize as Desk,type Work_Deserialize as Work,type Letter_Serialize as Letter,type Packet_Serialize as Packet,type Card_Serialize as Card,type Proposal,type Case_Serialize as Case,type Dossier_Serialize as Dossier,type PageImage,type Excerpt_Serialize as Excerpt,type SourceRef,type Changes} from './bindings'
+import {Files,CaseEditor,caseLabel} from './Cases'
 import {Preservation,Redline} from './Preservation'
 import {Personal,Deadlines} from './Local'
 import {Workspace,EvidenceDrawer,pageFor,Product} from './Workspace'
@@ -51,7 +52,8 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   pending(n=>n+1);fail('')
   try{await fn()}catch(e){
    const k=String(e)
-   if(/denied|401|403/i.test(k))disconnect('denied')
+   if(typeof e==="object"&&e&&"ambiguous" in e)fail("同名事项，请选择具体案卷再操作。")
+   else if(/denied|401|403/i.test(k))disconnect('denied')
    else if(['unavailable','protocol','timeout'].includes(k)||!Object.hasOwn(messages,k))disconnect('unavailable')
    else fail(messages[k as Fault])
   }finally{pending(n=>n-1)}
@@ -120,7 +122,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <span className="time">{fmt(l.at)}</span><RightOutlined/></button>)}{cursor&&<Button disabled={locked} onClick={()=>act(()=>inbox(filter,cursor))}>更多来件</Button>}</>
  async function triage(choice:string,respond=false){
   if(!letter)return
-  const r=await work({triage:{choice,source:letter.message.source,title:choice==='create'?title:linkTitle,changes}})
+  const r=await work({triage:{choice,source:letter.message.source,matter_id:choice==='create'?null:linkTitle||null,title:choice==='create'?title:desk.cases.find(c=>c.id===linkTitle)?.title||'',changes}})
   setLetter(undefined);setLetters(old=>old.filter(l=>!same(l.message.source,letter.message.source)))
   const latest=(await work('desk')).desk
   if(latest)setDesk(latest)
@@ -189,6 +191,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  const selectedReviews=desk.reviews.filter(c=>bucket(c)===tab&&(!c.internal||!c.decision||tab===2))
  const brief=active&&<><div className="summary"><div><h2>{active.title}</h2><span>{active.progress||'待确认进展'} · {active.next||'待定下一步'}</span></div><strong>{active.due?'最早硬期限 '+fmt(active.due):'暂无硬期限'}</strong></div>
  <div className="bar"><Button type="primary" onClick={()=>startCompose()}>起草对外回复</Button><Button onClick={()=>{pick('');setSelected([]);label('')}}>全部事项</Button></div></>
+ const saved=async(id:string)=>{await refresh();openCase(id)}
  const areas=[
  <div className="stack" key="day">
   <section><Deadlines act={act} busy={locked} owner={owner} open={openCase}/></section>
@@ -200,8 +203,8 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <section key="inbox"><div className="bar">{Array.from(filters,([k,v])=><Button type={filter===k?'primary':'text'} key={k} onClick={()=>{setFilter(k);setLetters([]);setCursor('');void act(()=>inbox(k))}}>{v}</Button>)}</div>
  {mail}{!letters.length&&!cursor&&!locked&&<p className="time">暂无{filters.get(filter)}来件</p>}</section>,
  <div className="stack" key="case">
- {active?<><section>{brief}<div className="bar"><Input aria-label="硬期限日期" type="datetime-local" value={due} onChange={e=>setDue(e.target.value)}/><Button disabled={!due||locked} onClick={()=>act(async()=>{await work({add_deadline:{title:active.title,due:String(new Date(due).getTime())}});setDue('');await refresh()})}>登记硬期限</Button></div></section>
- <section><h2>行动清单</h2><div className="bar"><Input aria-label="行动内容" placeholder="下一项行动" value={action} onChange={e=>label(e.target.value)}/><Button disabled={!action.trim()} onClick={()=>actionCall('add','',action)}>新增行动</Button></div>
+ {active?<><section>{brief}<div className="bar"><CaseEditor item={active} done={saved}/><span>{[active.info.requester,active.info.counterparty,active.info.category,active.info.risk_level].filter(Boolean).join(' · ')}</span></div>{active.info.summary&&<p>{active.info.summary}</p>}<div className="bar"><Input aria-label="硬期限日期" type="datetime-local" value={due} onChange={e=>setDue(e.target.value)}/><Button disabled={!due||locked} onClick={()=>act(async()=>{await work({add_deadline:{matter_id:active.id,title:active.title,due:String(new Date(due).getTime())}});setDue('');await refresh()})}>登记硬期限</Button></div></section>
+ <Files key={current} item={active} files={data?.files||[]} done={async()=>{await dossier(current);await refresh()}}/><section><h2>行动清单</h2><div className="bar"><Input aria-label="行动内容" placeholder="下一项行动" value={action} onChange={e=>label(e.target.value)}/><Button disabled={!action.trim()} onClick={()=>actionCall('add','',action)}>新增行动</Button></div>
  {data?.actions.map(a=><div className="row scopes" key={a.id}><div><b>{a.label}</b>　{a.state==='done'?'已完成':a.state==='blocked'?'等待前置行动':'进行中'}<small>{a.requires.map(i=>data.actions.find(x=>x.id===i)?.label).join('、')}</small></div>
  {a.state!=='done'&&<><Select aria-label="确认优先级" options={['高','中','低'].map((v,i)=>({value:i+1,label:v+'优先级'}))} value={a.priority} onChange={x=>actionCall('priority',a.id,String(x))}/>
  <Select aria-label="增加前置行动" placeholder="增加前置" value={null} options={data.actions.filter(b=>b!==a&&b.state!=='done'&&!a.requires.includes(b.id)).map(b=>({label:b.label,value:b.id}))} onChange={x=>actionCall('depend',a.id,String(x))}/>
@@ -210,8 +213,8 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <Checkbox checked={selected.includes(l.message.source)} onChange={e=>{const on=e.target.checked;void act(async()=>{if(on&&l.old&&!(await spot(l.message.source)))return;setSelected(on?[...selected,l.message.source]:selected.filter(x=>x!==l.message.source))})}}>{l.old?'已核对原消息现状，纳入分析':'纳入本次分析'}</Checkbox></div>)}</section>
  <section><h2>待确认变更</h2>{proposals(desk.proposals.filter(m=>m.matter===active.id))}</section>
  <section><h2>内部意见与外发稿</h2>{reviewRows(desk.reviews.filter(c=>c.matter===active.id))}</section></>:
- <section><h2>全部事项</h2>{!desk.cases.length&&<p className="time">暂无事项。可从收件立案，或在下方发起本地研判。</p>}{desk.cases.map(c=><button className="line" onClick={()=>openCase(c.id)} key={c.id}><div><b>{c.title||'未命名事项'}</b><small>{c.progress||'待跟进'} · {c.next||'待定下一步'}</small></div>{c.due&&fmt(c.due)}<RightOutlined/></button>)}</section>}
- <section><Workspace key={current+JSON.stringify(selected)} library={false} matter={active?.title} selected={selected} {...{live,messages,disconnect,refresh,onOpen:open}}/></section>
+ <section><h2>全部事项</h2>{!desk.cases.length&&<p className="time">暂无事项。点击上方「新建事项」或从收件立案。</p>}{desk.cases.map(c=><button className="line" onClick={()=>openCase(c.id)} key={c.id}><div><b>{c.title||'未命名事项'}</b><small>{[c.info.counterparty,c.info.requester,c.info.category,c.info.risk_level].filter(Boolean).join(' · ')}</small><small>{c.progress||'待跟进'} · {c.next||'待定下一步'}</small></div>{c.due&&fmt(c.due)}<RightOutlined/></button>)}</section>}
+ <section><Workspace key={current+JSON.stringify(selected)} library={false} matter={active?.title} matterId={active?.id} selected={selected} {...{live,messages,disconnect,refresh,onOpen:open}}/></section>
  </div>,
  <section key="review"><div className="bar">{buckets.map((t,i)=><Button key={t} type={tab===i?'primary':'text'} onClick={()=>setTab(i)}>{t}</Button>)}</div>
  {reviewRows(selectedReviews)}{!selectedReviews.length&&<p className="time">暂无{buckets[tab]}记录</p>}
@@ -220,21 +223,21 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  ]
  const navigation=<nav><strong>法务工作台</strong>{entries.map((item,i)=>{const Icon=icons[i];return <button key={item} aria-current={i===nav?'page':undefined} onClick={()=>go(i)}><Icon/>{item}</button>})}<button onClick={()=>{setMenu(false);setSettings(true)}}><SettingOutlined/>设置与诊断</button></nav>
  return <div className="shell"><aside>{navigation}</aside>
- <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1><span className="time">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>go(nav)}/></header>
+ <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1>{(nav===0||nav===2)&&<CaseEditor done={saved}/>}<span className="time">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>go(nav)}/></header>
  {errorView}{(nav===2||nav===3)&&<div className="export-action"><Redline key={nav} act={act} busy={locked} errors={errorView}/></div>}{areas[nav]}</main>
  <Drawer title="导航" width={260} placement="left" open={menu} destroyOnHidden onClose={()=>setMenu(false)}>{navigation}</Drawer>
  <Drawer title="设置与诊断" width={680} destroyOnHidden open={settings} onClose={()=>{setSettings(false);void act(async()=>{await refresh();if(nav<2)await inbox(filter);if(current)await dossier(current)})}}>
  {errorView}{status}{settings&&<Preservation act={act} busy={locked}/>}<h2>材料与运行方式</h2><p>{live?'已启用外部 Codex，逐次预览后发送':'离线回放，不向外部发送材料'} · {desk.api?'飞书接口需另验发信权限':'飞书接口发送已关闭'}</p>
- <h2>飞书个人接入</h2><Personal busy={locked} act={act} clear={()=>{setLetters([]);setSelected([]);setData(undefined);setDesk({cases:[],reviews:[],proposals:[],api:false})}} select={(source,m)=>{dismiss();setNav(2);void act(async()=>{const result=(await work('desk')).desk;if(result){setDesk(result);const id=result.cases.find(c=>c.title===m)?.id;if(id){pick(id);await dossier(id);setSelected([source])}}})}}/></Drawer>
+ <h2>飞书个人接入</h2><Personal busy={locked} act={act} clear={()=>{setLetters([]);setSelected([]);setData(undefined);setDesk({cases:[],reviews:[],proposals:[],api:false})}} select={(source,m,explicit)=>{dismiss();setNav(2);void act(async()=>{const result=(await work('desk')).desk;if(result){setDesk(result);const id=explicit||result.cases.find(c=>c.title===m)?.id;if(id){pick(id);await dossier(id);setSelected([source])}}})}}/></Drawer>
  <Drawer title="来件分诊" width={540} open={!!letter} destroyOnHidden onClose={()=>setLetter(undefined)}>
  {letter&&<div className="fields">{errorView}<strong>{targetName(letter.target)}</strong><div className="hit">{letter.message.body}</div>{material(letter)}
  {letter.matter?<Button onClick={()=>openCase(letter.matter!)}>查看关联事项</Button>:letter.status!=='processed'&&letter.status!=='ignored'&&<>
  <label>事项名称<Input aria-label="事项名称" value={title} onChange={e=>name(e.target.value)} placeholder="为新事项命名"/></label>
  <div className="bar"><Button disabled={locked||!title.trim()} type="primary" onClick={()=>act(()=>triage('create',true))}>立案并起草回复</Button><Button disabled={locked||!title.trim()} onClick={()=>act(()=>triage('create'))}>确认立案</Button></div>
- {desk.cases.length>0&&<><b>或选择已有事项</b><div className="bar">{desk.cases.slice(0,3).map(c=><Button key={c.id} className="pick-case" aria-pressed={linkTitle===c.title} type={linkTitle===c.title?'primary':'default'} onClick={()=>linkTo(c.title)}>{c.title}</Button>)}</div>
- {desk.cases.length>3&&<Select showSearch placeholder="搜索所有事项" aria-label="已有事项" value={linkTitle||undefined} options={desk.cases.map(c=>({label:c.title,value:c.title}))} onChange={linkTo}/>}
- <Button disabled={locked||!desk.cases.some(c=>c.title===linkTitle)} onClick={()=>act(()=>triage('link'))}>关联已有事项</Button>
- <Fields value={changes} onChange={modify}/><Button disabled={locked||!desk.cases.some(c=>c.title===linkTitle)||!(changes.progress.trim()||changes.next.trim())} onClick={()=>act(()=>triage('propose'))}>生成变更提案</Button></>}
+ {desk.cases.length>0&&<><b>或选择已有事项</b><div className="bar">{desk.cases.slice(0,3).map(c=><Button key={c.id} className="pick-case" aria-pressed={linkTitle===c.id} type={linkTitle===c.id?'primary':'default'} onClick={()=>linkTo(c.id)}>{desk.cases.filter(x=>x.title===c.title).length>1?caseLabel(c):c.title}</Button>)}</div>
+ {desk.cases.length>3&&<Select showSearch placeholder="搜索所有事项" aria-label="已有事项" value={linkTitle||undefined} options={desk.cases.map(c=>({label:caseLabel(c),value:c.id}))} onChange={linkTo}/>}
+ <Button disabled={locked||!desk.cases.some(c=>c.id===linkTitle)} onClick={()=>act(()=>triage('link'))}>关联已有事项</Button>
+ <Fields value={changes} onChange={modify}/><Button disabled={locked||!desk.cases.some(c=>c.id===linkTitle)||!(changes.progress.trim()||changes.next.trim())} onClick={()=>act(()=>triage('propose'))}>生成变更提案</Button></>}
  <div className="bar"><Button onClick={()=>act(()=>triage('read'))}>知悉</Button><Button onClick={()=>act(()=>triage('ignore'))}>忽略</Button></div></>}</div>}</Drawer>
  <Modal title="确认事项变更" open={!!proposal} footer={null} onCancel={()=>setProposal(undefined)} destroyOnHidden>
  {proposal&&<div className="fields">{errorView}<b>{activeProposal?.title}</b>
@@ -279,3 +282,5 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <EvidenceDrawer page={page} excerpt={excerpt} close={()=>{setPage(undefined);setExcerpt(undefined)}}/>
  </div>
 }
+
+type Fault=Extract<ApiFault,string>

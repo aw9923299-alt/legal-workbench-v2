@@ -1,9 +1,14 @@
+mod native;
 use lw_rpc::{self as rpc, Fault, Health, LedgerStatus, Request, Response, VaultStatus};
+use native::{choose_file, dropped_file};
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands};
 
 #[tauri::command]
-async fn work(arg: rpc::Work) -> Result<rpc::Report, Fault> {
+async fn work(mut arg: rpc::Work) -> Result<rpc::Report, Fault> {
+    if let rpc::Work::AttachCaseFile { path, .. } = &mut arg {
+        *path = native::take(path)?;
+    }
     match rpc::call(&rpc::home()?, Request::Work(Box::new(arg))).await? {
         Response::Report(v) => Ok(*v),
         _ => Err(Fault::Protocol),
@@ -261,6 +266,8 @@ async fn confirm_opinion(arg: String) -> Result<rpc::Detail, Fault> {
 fn commands() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(collect_commands![
         work,
+        choose_file,
+        dropped_file,
         find_docx_paragraphs,
         export_docx_redline,
         create_encrypted_backup,
@@ -306,7 +313,9 @@ fn main() {
             .expect("export bindings");
         return;
     }
-    let app = tauri::Builder::default().invoke_handler(builder.invoke_handler());
+    let app = tauri::Builder::default()
+        .on_window_event(|_, event| native::drop_event(event))
+        .invoke_handler(builder.invoke_handler());
     #[cfg(debug_assertions)]
     let app = if std::env::args().nth(1).as_deref() == Some("--smoke-window") {
         app.setup(|app|{

@@ -77,10 +77,11 @@ async fn connection(path: &Path, ro: bool) -> Result<SqliteConnection> {
 }
 async fn inspect(c: &mut SqliteConnection) -> Result<(String, i64, String)> {
     require(
-        sqlx::query_scalar::<_, i64>("PRAGMA user_version")
-            .fetch_one(&mut *c)
-            .await?
-            == 5,
+        (5..=i64::from(super::SCHEMA)).contains(
+            &sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+                .fetch_one(&mut *c)
+                .await?,
+        ),
     )?;
     require(
         sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
@@ -148,11 +149,14 @@ async fn inventory(db: &Path, v: &Vault, now: i64) -> Result<Manifest> {
  require(files.contains_key(&format!("vault/archive/{n}")))?;
  }
     super::dispatch::verify_delivery_archives(&mut c, v).await?;
+    let schema_version = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut c)
+        .await?;
     c.close().await?;
     let mut m = Manifest {
         backup_version: 1,
         db_id,
-        schema_version: 5,
+        schema_version,
         created_at_ms: now,
         audit_head_seq,
         audit_head_hash,
@@ -227,7 +231,7 @@ fn unpack(input: File, stage: &Path, pass: &RecoveryPass, profile: KdfProfile) -
     let m: Manifest = serde_json::from_slice(&b)?;
     require(
         m.backup_version == 1
-            && m.schema_version == 5
+            && (5..=super::SCHEMA).contains(&m.schema_version)
             && m.files.first().is_some_and(|e| e.path == DB)
             && m.files.windows(2).all(|p| p[0].path < p[1].path),
     )?;

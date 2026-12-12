@@ -68,7 +68,7 @@ value!(Authorization {
     material: Material,
     allow: bool
 });
-value!(Selection{question:Question,messages:Vec<SourceRef>,references:Vec<String>});
+value!(Selection{matter_id:Option<String>,question:Question,messages:Vec<SourceRef>,references:Vec<String>});
 value!(Preview{ticket:String,message_count:u32,files:Vec<String>,versions:Vec<String>,excluded:Vec<String>,bytes:u32,tokens:u32,live:bool});
 value!(Deadline{id:String,matter:String,revision:u32,due:String,pre:Option<String>,overdue:bool,missed:bool,acked:bool});
 value!(Ack {

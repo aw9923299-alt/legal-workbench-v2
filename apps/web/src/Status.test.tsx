@@ -12,7 +12,7 @@ vi.mock('./bindings', () => ({ commands: {
  } }));
 // jsdom has no pseudo-element layout. Keep its real style resolution for elements.
 const getStyle=window.getComputedStyle.bind(window);
-const desk={cases:[{id:'case',title:'合成案',version:1,state:'open',progress:'初始',next:'',due:null}],reviews:[],proposals:[],api:false};
+const desk={cases:[{id:'case',title:'合成案',info:{title:'合成案',source_channel:'local',counterparty:'',requester:'',summary:'',category:'',risk_level:''},intake_at:null,updated_at:null,version:1,state:'open',progress:'初始',next:'',due:null}],reviews:[],proposals:[],api:false};
 const baseline:typeof commands.work=async w=>w==='desk'?{desk}:{inbox:{items:[],next:''}};
 beforeEach(() => {
   vi.mocked(commands.work).mockImplementation(baseline);
@@ -155,7 +155,7 @@ function arrange(card:ReviewCard,props:Partial<Packet>={}){
  vi.mocked(commands.work).mockImplementation(async w=>{
   if(w==='desk')return {desk:{...desk,reviews:[card]}}
   if(typeof w==='object'&&w.packet)return {packet}
-  if(typeof w==='object'&&w.case)return {case:{actions:[],letters:[{message:{source:recipient.source,body:'测试原文',materials:[]},target:recipient,status:'processed',old:false,at:'1',matter:'case'}]}}
+  if(typeof w==='object'&&w.case)return {case:{files:[],actions:[],letters:[{message:{source:recipient.source,body:'测试原文',materials:[]},target:recipient,status:'processed',old:false,at:'1',matter:'case'}]}}
   return baseline(w)
  })
 }

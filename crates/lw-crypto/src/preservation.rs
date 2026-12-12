@@ -40,7 +40,7 @@ pub fn sign_checkpoint(c: &mut Checkpoint, s: &dyn CheckpointSigner) -> Result<(
 }
 pub fn verify_checkpoint(c: &Checkpoint, trusted: &Hash) -> Result<(), CryptoError> {
     if c.checkpoint_version != 1
-        || c.schema_version != 5
+        || !(5..=10).contains(&c.schema_version)
         || c.public_key_hex != hex::encode(trusted)
         || c.seq <= 0
     {

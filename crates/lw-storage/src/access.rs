@@ -108,19 +108,22 @@ impl Store {
         Ok(page.finish(items, |v| v.source.message.clone()))
     }
     pub async fn link_matter(&self, s: &SourceRef, matter: &str, now: i64) -> Result<()> {
+        self.link_case(s, matter, None, now).await
+    }
+    pub async fn link_case(
+        &self,
+        s: &SourceRef,
+        matter: &str,
+        explicit: Option<&str>,
+        now: i64,
+    ) -> Result<()> {
         if matter.trim().is_empty() || matter.len() > 256 {
             return Err(Error::Input);
         }
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
         let item = resolve(&mut tx, s, None).await?;
-        let id = hex::encode(sha256(matter.as_bytes()));
-        sqlx::query(
-            "INSERT OR IGNORE INTO legal_matters(id,owner,state,version,title) VALUES(?,'self','open',1,?)",
-        )
-        .bind(&id).bind(matter)
-        .execute(&mut *tx)
-        .await?;
+        let id = super::cases::resolve(&mut tx, matter, explicit, "feishu", now).await?;
         sqlx::query("INSERT OR IGNORE INTO evidence_links VALUES(?,?,?,?,'matter')")
             .bind(item.identity)
             .bind(&s.message)
@@ -180,7 +183,13 @@ pub(crate) struct Snapshot {
 }
 pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> Result<Snapshot> {
     let mut result = Snapshot::default();
-    let matter = hex::encode(sha256(selection.question.matter.as_bytes()));
+    let matter = super::cases::lookup(
+        c,
+        &selection.question.matter,
+        selection.matter_id.as_deref(),
+    )
+    .await?
+    .unwrap_or_default();
     if selection.messages.len() > 24 || selection.references.len() > 8 {
         return Err(Error::Input);
     }

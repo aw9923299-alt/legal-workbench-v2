@@ -88,7 +88,22 @@ value!(Recipient {
     conversation: String
 });
 value!(Letter{message:Message,target:Recipient,status:String,old:bool,at:String,matter:Option<String>});
-value!(Case{id:String,title:String,version:u32,state:String,progress:String,next:String,due:Option<String>});
+value!(CaseInfo {
+    title: String,
+    source_channel: String,
+    requester: String,
+    counterparty: String,
+    category: String,
+    risk_level: String,
+    summary: String
+});
+value!(CaseFile{file_id:String,series_id:String,version_no:u32,filename:String,blob_hash:String,parser_kind:String,page_count:Option<u32>,segment_count:u32,analysis_authorized:bool,auth_version:u32,created_at:String});
+value!(Segment {
+    ordinal: u32,
+    body: String,
+    locator: String
+});
+value!(Case{id:String,info:CaseInfo,intake_at:Option<String>,updated_at:Option<String>,title:String,version:u32,state:String,progress:String,next:String,due:Option<String>});
 value!(ActionItem{id:String,label:String,state:String,priority:u32,requires:Vec<String>});
 value!(Changes {
     progress: String,
@@ -103,7 +118,7 @@ value!(Proposal {
 });
 value!(Card{id:String,matter:String,title:String,internal:bool,artifact:String,decision:String,state:String,comm:Option<String>,mode:Option<String>,derived:Option<String>,target:Option<Recipient>,version:u32});
 value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool});
-value!(Dossier{actions:Vec<ActionItem>,letters:Vec<Letter>});
+value!(Dossier{files:Vec<CaseFile>,actions:Vec<ActionItem>,letters:Vec<Letter>});
 value!(Packet{card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
 value!(Draft{matter:String,target:SourceRef,body:String,parent:Option<String>,previous:Option<String>});
 value!(Verdict {
@@ -117,7 +132,24 @@ value!(Verdict {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
     Desk,
+    CreateLocalCase(CaseInfo),
+    EditCase {
+        matter_id: String,
+        version: u32,
+        info: CaseInfo,
+    },
+    AttachCaseFile {
+        matter_id: String,
+        series_id: Option<String>,
+        path: String,
+    },
+    CaseSegments {
+        matter_id: String,
+        file_id: String,
+        after: u32,
+    },
     AddDeadline {
+        matter_id: Option<String>,
         title: String,
         due: String,
     },
@@ -127,6 +159,7 @@ pub enum Work {
         cursor: String,
     },
     Triage {
+        matter_id: Option<String>,
         source: SourceRef,
         choice: String,
         title: String,
@@ -176,6 +209,7 @@ pub enum Work {
 #[serde(rename_all = "snake_case")]
 pub enum Report {
     Desk(Desk),
+    Segments(Vec<Segment>),
     Case(Dossier),
     Letter(Box<Letter>),
     Inbox { items: Vec<Letter>, next: String },

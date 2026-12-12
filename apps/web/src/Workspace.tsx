@@ -2,7 +2,7 @@ import { useEffect,useRef, useState, type ReactNode } from 'react';
 import type {Impact, PageImage, Hit_Serialize as Hit} from './bindings';
 import type { Preview, SourceRef } from './bindings';
 import { Alert, Checkbox, Modal, Button, Drawer, Empty, Input, Select, Spin, Tabs, Tag } from 'antd';
-import { commands, type Category, type Stage, type Fault, type Role, type AuthorityPool,
+import { commands, type Category, type Stage, type Fault as ApiFault, type Role, type AuthorityPool,
   type Version_Serialize as Version, type Metadata_Serialize as Metadata, type Matches_Serialize as Matches,
   type Change_Serialize as Change, type Span, type Excerpt_Serialize as Excerpt, type Detail,
   type Question, type Claim } from './bindings';
@@ -128,8 +128,8 @@ export function EvidenceDrawer({hit,excerpt,page,close}:{hit?:Hit,excerpt?:Excer
 
  {page&&<PageView page={page}/>}</Drawer>
 }
-export function Workspace({library,live,messages,disconnect,matter='',selected=[],onOpen,refresh}:{
-  library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,selected?:SourceRef[],onOpen:(id:string)=>void,refresh:()=>Promise<void>
+export function Workspace({library,live,messages,disconnect,matter='',matterId,selected=[],onOpen,refresh}:{
+  library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],onOpen:(id:string)=>void,refresh:()=>Promise<void>
 }) {
  const [group,setGroup]=useState('待核资料');
  const [hit,setHit]=useState<Hit>();
@@ -160,6 +160,7 @@ export function Workspace({library,live,messages,disconnect,matter='',selected=[
     pending.current=true;setBusy(true);setError('');
     try { await task(); }
     catch(e) {
+      if(typeof e==="object"&&e&&"ambiguous" in e){setError("存在同名事项，请从案卷进入后分析。");return}
       const fault=typeof e==='string'&&Object.hasOwn(messages,e)?e as Fault:'unavailable';
       if (['denied','unavailable','protocol','timeout'].includes(fault)) disconnect(fault);
       else setError(messages[fault]);
@@ -229,7 +230,7 @@ export function Workspace({library,live,messages,disconnect,matter='',selected=[
       <Input aria-label="问题" placeholder="问题或关键词" value={question.question} onChange={e=>setQuestion({...question,question:e.target.value})}/>
       <Button type="primary" disabled={busy||!question.question.trim()||!question.matter.trim()} onClick={()=>act(async()=>{
         setDetail(undefined);
-        setPreview(await commands.previewCodexManifest({question,messages:selected,references:[]}));
+        setPreview(await commands.previewCodexManifest({matter_id:matterId,question,messages:selected,references:[]}));
       })}>预览材料清单</Button>
     </div>
     <div className="bar"><Input aria-label="意见编号" placeholder="已有意见编号" value={id} onChange={e=>setId(e.target.value)}/>
@@ -272,3 +273,5 @@ export function Workspace({library,live,messages,disconnect,matter='',selected=[
     <EvidenceDrawer excerpt={excerpt} hit={hit} page={page} close={()=>{setHit(undefined);setExcerpt(undefined);setPage(undefined)}}/>
   </>
 }
+
+type Fault=Extract<ApiFault,string>

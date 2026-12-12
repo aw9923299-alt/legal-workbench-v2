@@ -50,8 +50,42 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
-            Work::AddDeadline { title, due } => db
-                .add_deadline(&title, due.parse().map_err(|_| Fault::Input)?, now)
+            Work::CreateLocalCase(p) => db.save_case(None, &p, now).await,
+            Work::EditCase {
+                matter_id,
+                version,
+                info,
+            } => db.save_case(Some((&matter_id, version)), &info, now).await,
+            Work::AttachCaseFile {
+                matter_id,
+                series_id,
+                path,
+            } => {
+                let _permit = self
+                    .services
+                    .visual
+                    .acquire()
+                    .await
+                    .map_err(|_| Fault::Runtime)?;
+                db.attach_file(v, &matter_id, series_id.as_deref(), path, native, now)
+                    .await
+            }
+            Work::CaseSegments {
+                matter_id,
+                file_id,
+                after,
+            } => db.case_segments(&matter_id, &file_id, after).await,
+            Work::AddDeadline {
+                matter_id,
+                title,
+                due,
+            } => db
+                .case_deadline(
+                    &title,
+                    matter_id.as_deref(),
+                    due.parse().map_err(|_| Fault::Input)?,
+                    now,
+                )
                 .await
                 .map(Report::Id),
             Work::Desk => db.desk(enabled).await.map(Report::Desk),
@@ -302,6 +336,7 @@ mod tests {
         };
         let Report::Id(matter) = engine
             .work(Work::Triage {
+                matter_id: None,
                 source: source.clone(),
                 choice: "create".into(),
                 title: "合成".into(),

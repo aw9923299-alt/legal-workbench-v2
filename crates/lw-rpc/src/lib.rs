@@ -33,6 +33,7 @@ pub struct Inbox {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Link {
+    pub matter_id: Option<String>,
     pub source: SourceRef,
     pub matter: String,
 }
@@ -106,7 +107,7 @@ pub struct LedgerStatus {
     pub checked: String,
     pub first_invalid: Option<String>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
     #[error("RollbackDetected")]
@@ -143,6 +144,8 @@ pub enum Fault {
     Input,
     #[error("stale revision or lease")]
     Conflict,
+    #[error("ambiguous title {0:?}")]
+    Ambiguous(Vec<(String, String)>),
     #[error("encrypted document")]
     Encrypted,
     #[error("macros prohibited")]
@@ -321,7 +324,7 @@ pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
         write(&mut s, &request).await?;
         let reply = read_limit(&mut s, MAX_RESPONSE).await?;
         match (request, &reply) {
-            (_, Response::Error(f)) => Err(*f),
+            (_, Response::Error(f)) => Err(f.clone()),
             (Request::FindDocxParagraphs(_), Response::Paragraphs(_))
             | (Request::Work(_), Response::Report(_))
             | (Request::ImportDir(_), Response::Batch(_))

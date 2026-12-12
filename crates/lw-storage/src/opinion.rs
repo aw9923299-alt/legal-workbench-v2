@@ -277,16 +277,17 @@ impl Store {
         let hash = p.input.manifest.digest();
         let frozen = String::from_utf8(p.input.manifest.canonical().map_err(|_| Error::Invalid)?)
             .map_err(|_| Error::Invalid)?;
-        let matter = hex::encode(sha256(p.question.matter.as_bytes()));
+        let explicit = p.gate.as_ref().and_then(|g| g.0.matter_id.as_deref());
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
         recheck(&mut tx, p, now).await?;
+        let matter =
+            super::cases::resolve(&mut tx, &p.question.matter, explicit, "local", now).await?;
         let identity = match p.input.manifest.evidence().identity_id.as_str() {
             "local/self" => [0; 16],
             id => super::auth::decode(id)?,
         };
         sqlx::query("INSERT INTO identities(identity_id,tenant_key,open_id,auth_generation,revocation_fence,state,identity_kind) VALUES(zeroblob(16),'local','self',1,0,'revoked','local_placeholder') ON CONFLICT(identity_id) DO NOTHING").execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO legal_matters(id,owner,state,version,title) VALUES(?,'self','open',1,?) ON CONFLICT DO NOTHING").bind(&matter).bind(&p.question.matter).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO evidence_manifests VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING")
             .bind(hash.as_slice())
             .bind(identity.as_slice())

@@ -306,7 +306,7 @@ impl Engine {
                 .map(Response::Messages),
             Request::LinkMatter(arg) => self
                 .db
-                .link_matter(&arg.source, &arg.matter, now)
+                .link_case(&arg.source, &arg.matter, arg.matter_id.as_deref(), now)
                 .await
                 .map(|_| Response::Done(1)),
             Request::AuthorizeMaterial(arg) => self

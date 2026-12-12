@@ -52,7 +52,7 @@ async fn blob(c: &mut Db, v: &Vault, s: &str, now: i64) -> Result<Hash> {
     Ok(h)
 }
 async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEmptyText)> {
-    let row=sqlx::query("SELECT e.frozen_json,e.digest,o.context_json,l.opinion_json FROM review_packages p JOIN local_opinions l ON l.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN opinion_contexts o ON o.manifest_hash=e.digest WHERE p.id=? AND p.purpose='internal'").bind(id).fetch_one(&mut *c).await?;
+    let row=sqlx::query("SELECT e.matter_id,e.frozen_json,e.digest,o.context_json,l.opinion_json FROM review_packages p JOIN local_opinions l ON l.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN opinion_contexts o ON o.manifest_hash=e.digest WHERE p.id=? AND p.purpose='internal'").bind(id).fetch_one(&mut *c).await?;
     let raw: &str = row.try_get("frozen_json")?;
     require(sha256(raw.as_bytes()) == row.try_get::<&[u8], _>("digest")?)?;
     let (_, ev, _): (String, Evidence, ()) = serde_json::from_str(raw)?;
@@ -67,6 +67,7 @@ async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEm
     }
     if let Some(materials) = data["authorized_materials"].as_array() {
         let mut selection = Selection {
+            matter_id: row.try_get("matter_id")?,
             question: serde_json::from_value(data["request"].clone())?,
             messages: vec![],
             references: vec![],

@@ -251,6 +251,7 @@ async fn codex(engine: &Engine) -> Result<(), Fault> {
     };
     let Response::Preview(preview) = engine
         .request(Request::PreviewCodexManifest(Selection {
+            matter_id: None,
             question,
             messages: vec![],
             references: vec![],

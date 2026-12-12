@@ -3,9 +3,7 @@ use lw_kernel::*;
 use serde_json::json;
 use sqlx::{Connection, Row, SqliteConnection as Db};
 
-pub(super) fn key(s: &str) -> String {
-    hex::encode(sha256(s.as_bytes()))
-}
+use super::cases;
 pub(super) fn require(cond: bool) -> Result<()> {
     cond.then_some(()).ok_or(Error::Conflict)
 }
@@ -147,6 +145,13 @@ impl Store {
         let mut cases = vec![];
         for r in rows {
             cases.push(Case {
+                info: cases::info(&r)?,
+                intake_at: r
+                    .try_get::<Option<i64>, _>("intake_at")?
+                    .map(|n| n.to_string()),
+                updated_at: r
+                    .try_get::<Option<i64>, _>("updated_at")?
+                    .map(|n| n.to_string()),
                 id: r.try_get("id")?,
                 title: r.try_get("title")?,
                 state: r.try_get("state")?,
@@ -208,7 +213,11 @@ impl Store {
  let s=SourceRef{scope:r.try_get("scope_id")?,message:r.try_get("message_id")?,revision:r.try_get("revision")?};
  match letter(&mut t,&s,Some(id),now).await{Ok(l)=>letters.push(l),Err(Error::Denied)=>(),Err(e)=>return Err(e)}
  }
-        Ok(Dossier { actions, letters })
+        Ok(Dossier {
+            files: cases::files(&mut t, id).await?,
+            actions,
+            letters,
+        })
     }
     pub async fn change(&self, work: &Work, now: i64) -> Result<Report> {
         let mut w = self.writer.lock().await;
@@ -216,6 +225,7 @@ impl Store {
         let uid = uid(&mut t).await?;
         let result = match work {
             Work::Triage {
+                matter_id,
                 source: s,
                 choice,
                 title,
@@ -223,13 +233,18 @@ impl Store {
             } => {
                 let m = resolve(&mut t, s, None).await?;
                 let linked = matches!(choice.as_str(), "create" | "link" | "propose");
-                let matter = linked.then(|| key(title));
+                let matter = if choice == "create" {
+                    Some(cases::create(&mut t, title, "feishu", now).await?)
+                } else if linked {
+                    Some(
+                        cases::lookup(&mut t, title, matter_id.as_deref())
+                            .await?
+                            .ok_or(Error::Conflict)?,
+                    )
+                } else {
+                    None
+                };
                 if let Some(id) = &matter {
-                    require(!title.trim().is_empty() && title.len() <= 256)?;
-                    if choice == "create" {
-                        sqlx::query("INSERT INTO legal_matters(id,title,state,owner,version) VALUES(?,?,'open','self',1)").bind(id).bind(title).execute(&mut *t).await.map_err(|_|Error::Conflict)?;
-                    }
-                    require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM legal_matters WHERE id=? AND owner='self' AND state='open')").bind(id).fetch_one(&mut *t).await?)?;
                     sqlx::query("INSERT OR IGNORE INTO evidence_links VALUES(?,?,?,?,'confirmed')")
                         .bind(&m.identity)
                         .bind(&s.message)

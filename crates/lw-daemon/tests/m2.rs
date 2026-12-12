@@ -43,6 +43,7 @@ async fn preview_once_before_dispatch_permissions_and_recall() {
     meta.verified_by = Some("人工核验".into());
     ask(Q::UpdateKnowledgeMetadata(meta)).await.unwrap();
     let mut data = Selection {
+        matter_id: None,
         question: Question {
             stage: Stage::ContractReview,
             matter: "合成演示".into(),
@@ -117,6 +118,7 @@ async fn preview_once_before_dispatch_permissions_and_recall() {
     data.messages.push(m.source.clone());
     assert_eq!(preview(data.clone()).await, Err(Fault::Denied));
     ask(Q::LinkMatter(Link {
+        matter_id: None,
         source: m.source.clone(),
         matter: data.question.matter.clone(),
     }))

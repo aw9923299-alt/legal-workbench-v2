@@ -178,7 +178,7 @@ async fn handle(mut stream: UnixStream, engine: Arc<Engine>) -> Result<(), Fault
             .map(|_| {
                 Response::Health(Health {
                     version: env!("CARGO_PKG_VERSION").into(),
-                    schema: 5,
+                    schema: lw_storage::SCHEMA,
                     wal: true,
                     live_runtime: engine.live.is_some(),
                 })
@@ -336,6 +336,7 @@ fn map_storage(e: lw_storage::Error) -> Fault {
         E::Parse(P::FileLimit | P::Depth | P::ZipLimit | P::TextLimit) => Fault::Limit,
         E::Parse(_) => Fault::InvalidDocument,
         E::Denied => Fault::Denied,
+        E::Ambiguous(v) => Fault::Ambiguous(v),
         E::Conflict => Fault::Conflict,
         E::Input => Fault::Input,
         E::SpotRequired => Fault::SpotRequired,
@@ -504,6 +505,7 @@ impl Engine {
                 }
                 let (p, _) = self
                     .prepare(lw_kernel::Selection {
+                        matter_id: None,
                         question: q,
                         messages: vec![],
                         references: vec![],

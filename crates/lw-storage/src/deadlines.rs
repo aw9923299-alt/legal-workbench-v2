@@ -205,14 +205,22 @@ impl Store {
 }
 impl Store {
     pub async fn add_deadline(&self, title: &str, due: i64, now: i64) -> Result<String> {
+        self.case_deadline(title, None, due, now).await
+    }
+    pub async fn case_deadline(
+        &self,
+        title: &str,
+        explicit: Option<&str>,
+        due: i64,
+        now: i64,
+    ) -> Result<String> {
         if title.trim().is_empty() || title.len() > 256 || due <= 0 {
             return Err(Error::Input);
         }
         let mut w = self.writer.lock().await;
         let mut t = w.begin().await?;
         let id = super::work::uid(&mut t).await?;
-        let matter = super::work::key(title);
-        sqlx::query("INSERT OR IGNORE INTO legal_matters(id,owner,state,version,title) VALUES(?,'self','open',1,?)").bind(&matter).bind(title).execute(&mut *t).await?;
+        let matter = super::cases::resolve(&mut t, title, explicit, "local", now).await?;
         let r=sqlx::query("INSERT INTO deadlines(id,matter_id,source_key,revision,due_at,kind,active) SELECT ?1,id,?1,1,?2,'hard',1 FROM legal_matters WHERE id=?3 AND state='open' AND owner='self'").bind(&id).bind(due).bind(&matter).execute(&mut *t).await?;
         if r.rows_affected() != 1 {
             return Err(Error::Conflict);

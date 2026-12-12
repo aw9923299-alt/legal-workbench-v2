@@ -38,7 +38,7 @@ export function Deadlines({act,busy,owner,open}:Actions & {owner:(id:string)=>st
   </div>;
 }
 
-export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,select:(s:SourceRef,m:string)=>void}) {
+export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,select:(s:SourceRef,m:string,id?:string)=>void}) {
   const [accounts,setAccounts]=useState<Accounts>();
   const [rows,setRows]=useState<Scope[]>([]);
   const [cursor,setCursor]=useState<string|null>(null);
@@ -46,6 +46,7 @@ export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,selec
   const [scope,setScope]=useState<Scope>();
   const [messages,setMessages]=useState<Message[]>([]);
   const [more,setMore]=useState<string|null>(null);
+  const [choices,choose]=useState<[string,string][]>([]),[explicit,pick]=useState<string>()
   const [matter,setMatter]=useState('');
   const [direct,setDirect]=useState('');
   const [chat,setChat]=useState('');
@@ -53,7 +54,7 @@ export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,selec
   const [url,setUrl]=useState('');
   const [redirect,setRedirect]=useState('');
   const [result,setResult]=useState('');
-  function close() { setScope(undefined);setMessages([]);setMore(null);setMatter(''); }
+  function close() { setScope(undefined);setMessages([]);setMore(null);setMatter('');choose([]);pick(undefined); }
   async function load(next:string|null=null) {
     if (!next) {close();setRows([]);setCursor(null);setAccounts(undefined);setDays({});}
     const [a,p]=await Promise.all([commands.feishuStatus(),commands.listScopes(page(next))]);
@@ -122,7 +123,7 @@ export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,selec
     {!rows.length&&!busy&&<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可查看的会话"/>}
     {cursor&&<Button disabled={busy} onClick={()=>act(()=>load(cursor))}>加载更多会话</Button>}
     <Drawer open={!!scope} onClose={close} title={scope?.name} width={540} destroyOnHidden>
-      <label>关联事项<Input value={matter} placeholder="输入事项名称" onChange={e=>setMatter(e.target.value)}/></label>
+      <label>关联事项<Input value={matter} placeholder="输入事项名称" onChange={e=>{setMatter(e.target.value);choose([]);pick(undefined)}}/></label>{choices.length>0&&<Select aria-label="选择同名案卷" placeholder="同名事项，请选案" value={explicit} onChange={pick} options={choices.map(([value,label])=>({value,label:label+" · "+value.slice(-6)}))}/>}
       {messages.map(m=><div className="hit" key={m.source.message}>
         <p>{m.body}</p>
         {m.materials.map(file=><div className="row" key={String(file.document)+file.id}><div>{file.name} · {file.document?'云文档':'附件'}</div>
@@ -131,7 +132,7 @@ export function Personal({act,busy,clear,select}:Actions & {clear:()=>void,selec
             if(scope)await inbox(scope);
           })}>{!file.available?'未下载或无法提取':file.authorized?'撤销分析授权':'允许分析片段'}</Button></div>)}
         <Button disabled={busy||!matter.trim()} onClick={()=>act(async()=>{
-          await commands.linkMatter({source:m.source,matter});select(m.source,matter);close()
+          try{await commands.linkMatter({source:m.source,matter,matter_id:explicit});select(m.source,matter,explicit);close()}catch(e){if(typeof e==='object'&&e&&'ambiguous' in e&&Array.isArray(e.ambiguous)){choose(e.ambiguous);return}throw e}
         })}>关联事项并带入意见</Button>
       </div>)}
       {!messages.length&&!busy&&<Empty description="暂无可用消息"/>}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Spin, Tag } from 'antd';
 import { Workbench } from './Workbench';
-import { commands, type Fault } from './bindings';
+import { commands, type Fault as ApiFault } from './bindings';
 
 async function inspect() {
   const [health, vault, ledger] = await Promise.all([
@@ -73,3 +73,5 @@ export function Status() {
   return <main><h1>法务工作台</h1>{state.kind==='loading'?<div className="loading"><Spin/> 正在检查本机引擎和账本…</div>:
     <><Alert type="error" showIcon message={messages[state.fault]}/><Button onClick={reset}>重新连接</Button></>}</main>
 }
+
+type Fault=Extract<ApiFault,string>
