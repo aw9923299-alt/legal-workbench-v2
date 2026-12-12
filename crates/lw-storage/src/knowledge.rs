@@ -363,10 +363,7 @@ impl Store {
                 .iter()
                 .map(|c| c.text_content.as_str())
                 .collect::<Vec<_>>()
-                .join("\n")
-                .chars()
-                .take(2048)
-                .collect::<String>();
+                .join("\n");
             if text.trim().is_empty() {
                 return Err(Error::Input);
             }

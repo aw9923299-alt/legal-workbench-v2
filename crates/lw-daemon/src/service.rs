@@ -30,7 +30,7 @@ pub(super) struct Services {
     fast: Semaphore,
     sync: Semaphore,
     exec: Semaphore,
-    tickets: Mutex<HashMap<String, (i64, Prepared)>>,
+    pub(super) tickets: Mutex<HashMap<String, (i64, Prepared)>>,
 }
 impl Services {
     pub fn new(keys: Keys) -> Self {
@@ -200,7 +200,11 @@ impl Engine {
             return Err(Fault::Denied);
         }
         self.check_sources(&selection.messages).await?;
-        let pins = lw_runtime::pins(selection.question.stage);
+        let pins = if self.live.is_some() {
+            lw_runtime::live_pins(selection.question.stage)
+        } else {
+            lw_runtime::pins(selection.question.stage)
+        };
         self.db
             .preview_codex_manifest(selection, pins, self.live.is_some(), self.clock.unix_ms())
             .await
@@ -321,7 +325,11 @@ impl Engine {
                 .map(Response::Deadlines),
             Request::AckDeadline(a) => self.db.ack(&a, now).await.map(|_| Response::Done(1)),
             Request::PreviewCodexManifest(selection) => {
+                if let Some(old) = &selection.replace_ticket {
+                    s.tickets.lock().await.remove(old);
+                }
                 let (p, mut summary) = self.prepare(selection).await?;
+                let now = self.clock.unix_ms();
                 let mut tickets = s.tickets.lock().await;
                 tickets.retain(|_, (until, _)| *until > now);
                 summary.ticket = hex::encode(self.nonce::<32>()?);
@@ -337,9 +345,9 @@ impl Engine {
                     .lock()
                     .await
                     .remove(&ticket)
-                    .ok_or(Fault::Denied)?;
+                    .ok_or(Fault::TicketExpired)?;
                 if expiry <= now {
-                    return Err(Fault::Denied);
+                    return Err(Fault::TicketExpired);
                 }
                 return self.confirm(p).await;
             }

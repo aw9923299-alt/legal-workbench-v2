@@ -335,7 +335,7 @@ async fn ingest(
             hash = Some(h.to_vec());
             excerpt = lw_parser::parse(&file.name, bytes)
                 .ok()
-                .map(|a| a.active_text.chars().take(2048).collect::<String>());
+                .map(|a| a.active_text);
         }
         sqlx::query("INSERT INTO message_attachments(identity_id,message_id,revision,attachment_id,file_key,filename,download_state,blob_hash,excerpt) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(identity_id,message_id,revision,attachment_id) DO UPDATE SET download_state=excluded.download_state,blob_hash=excluded.blob_hash,excerpt=excluded.excerpt,analysis_authorized=0,auth_version=auth_version+1 WHERE message_attachments.blob_hash IS NULL AND excluded.blob_hash IS NOT NULL")
  .bind(id).bind(&m.id).bind(rev).bind(&file.key).bind(&file.key).bind(&file.name).bind(if excerpt.is_some(){"ready"}else if hash.is_some() && lw_parser::visual(&file.name){"pending"}else{"manual_import_required"}).bind(hash).bind(excerpt).execute(&mut *c).await?;

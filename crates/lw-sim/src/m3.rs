@@ -277,6 +277,33 @@ pub async fn simulate(seed: u64) -> Result<()> {
             .await?;
         assert_eq!(db.packet(&vault, &new, now()).await?.card.version, 2);
     }
+    super::m5::files(&db, &vault, dir.path(), &c).await?;
+    let earlier = db.draft(&vault, &draft("来源待变", true), now()).await?;
+    db.review(&vault, &verdict(&earlier, "来源待变"), now())
+        .await?;
+    let packet = db.packet(&vault, parent, now()).await?;
+    db.review(
+        &vault,
+        &Verdict {
+            id: parent.clone(),
+            decision: "edited".into(),
+            expected: packet.digest,
+            body: "人工确认后的唯一建议".into(),
+            reason: "纠正建议".into(),
+        },
+        now(),
+    )
+    .await?;
+    assert!(!db.packet(&vault, &earlier, now()).await?.valid);
+    assert!(
+        db.enqueue_delivery(&vault, &earlier, false, auth(&earlier, false), now())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        db.packet(&vault, parent, now()).await?.body,
+        "人工确认后的唯一建议"
+    );
     let stale = db.draft(&vault, &draft("待发", true), now()).await?;
     db.review(&vault, &verdict(&stale, "待发"), now()).await?;
     if seed.is_multiple_of(2) {

@@ -50,6 +50,24 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
+            Work::AuthorizeCaseFile {
+                matter_id,
+                file_id,
+                version,
+                allow,
+            } => db
+                .authorize_case_file(&matter_id, &file_id, version, allow, now)
+                .await
+                .map(|_| Report::Done),
+            Work::InspectManifestSource { ticket, key, after } => {
+                let tickets = self.services.tickets.lock().await;
+                let (until, p) = tickets.get(&ticket).ok_or(Fault::TicketExpired)?;
+                if *until <= now {
+                    return Err(Fault::TicketExpired);
+                }
+                db.validate_prepared(p, now).await.map_err(map_storage)?;
+                p.inspect(db, &key, after).await
+            }
             Work::CreateLocalCase(p) => db.save_case(None, &p, now).await,
             Work::EditCase {
                 matter_id,

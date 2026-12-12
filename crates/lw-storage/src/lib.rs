@@ -1,9 +1,10 @@
 //! The daemon is the sole process allowed to construct a Store.
 mod access;
 mod cases;
-const M5: &[&str] = &[include_str!(
-    "../migrations/0006_m5_local_cases_and_files.sql"
-)];
+const M5: &[&str] = &[
+    include_str!("../migrations/0006_m5_local_cases_and_files.sql"),
+    include_str!("../migrations/0007_m5_manifest_coverage_and_consistency.sql"),
+];
 pub const SCHEMA: u32 = 5 + M5.len() as u32;
 mod backup;
 mod checkpoint;

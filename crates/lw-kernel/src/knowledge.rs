@@ -89,7 +89,7 @@ data!(Citation {
     current: bool
 });
 data!(Excerpt{citation:Citation,text:String,byte_start:u32,byte_end:u32,paragraph_start:u32,paragraph_end:u32,paragraph_index:u32,highlights:Vec<Span>,valid_from:Option<String>,valid_until:Option<String>});
-data!(Detail{artifact_id:String,package_id:String,run_id:String,question:Question,opinion:Opinion,citations:Vec<Citation>,archive_hash:String,archived:bool,replayed:bool});
+data!(Detail{coverage:Option<Vec<crate::Coverage>>,artifact_id:String,package_id:String,run_id:String,question:Question,opinion:Opinion,citations:Vec<Citation>,archive_hash:String,archived:bool,replayed:bool});
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Claim {
@@ -196,6 +196,14 @@ impl Opinion {
         stage: Stage,
         authorized: &[Hit],
     ) -> Result<std::collections::BTreeSet<String>, crate::PortError> {
+        self.validate_sources(stage, authorized, &Default::default())
+    }
+    pub fn validate_sources(
+        &self,
+        stage: Stage,
+        authorized: &[Hit],
+        facts: &std::collections::BTreeSet<String>,
+    ) -> Result<std::collections::BTreeSet<String>, crate::PortError> {
         use crate::PortError::Rejected;
         let mut used = std::collections::BTreeSet::new();
         if self.confidence_percent > 100
@@ -211,12 +219,18 @@ impl Opinion {
         {
             return Err(Rejected);
         }
-        for (_, claims) in self.groups() {
+        for (group, claims) in self.groups() {
             for claim in claims {
                 if claim.text.trim().is_empty() || claim.source_refs.is_empty() {
                     return Err(Rejected);
                 }
                 for id in &claim.source_refs {
+                    if group != "formal_legal_basis" && facts.contains(id) {
+                        continue;
+                    }
+                    if group == "facts" && !facts.is_empty() {
+                        return Err(Rejected);
+                    }
                     let hit = authorized
                         .iter()
                         .find(|h| h.chunk_id == *id)

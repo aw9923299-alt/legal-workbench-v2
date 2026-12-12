@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
-import {Alert,Button,Drawer,Input,Modal,Select,Tag} from 'antd'
-import {commands, type CaseInfo,type Case_Serialize as Case,type CaseFile_Serialize as CaseFile,type Segment} from './bindings'
+import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
+import {commands, type FilePick,type CaseInfo,type Case_Serialize as Case,type CaseFile_Serialize as CaseFile,type Segment} from './bindings'
 
 const blank:CaseInfo={title:'',source_channel:'local',requester:'',counterparty:'',category:'',risk_level:'',summary:''}
 const channels=new Map([['local','本地'],['wechat','微信'],['email','邮件'],['verbal','口头'],['feishu','飞书']])
@@ -31,7 +31,7 @@ export function CaseEditor({item,done}:{item?:Case,done:(id:string)=>Promise<voi
  <label>事项摘要<Input.TextArea rows={3} value={info.summary} onChange={e=>set('summary',e.target.value)}/></label>
  </div>}</Modal></>
 }
-export function Files({item,files,done}:{item:Case,files:CaseFile[],done:()=>Promise<void>}){
+export function Files({item,files,done,picks,pick}:{picks:FilePick[],pick:(p:FilePick[])=>void,item:Case,files:CaseFile[],done:()=>Promise<void>}){
  const [selected,select]=useState<Awaited<ReturnType<typeof commands.chooseFile>>>()
  const [series,setSeries]=useState(''),[busy,lock]=useState(false),[error,fail]=useState(''),[view,show]=useState<CaseFile>(),[parts,setParts]=useState<Segment[]>([])
  useEffect(()=>{
@@ -57,7 +57,9 @@ export function Files({item,files,done}:{item:Case,files:CaseFile[],done:()=>Pro
  return <section><div className="heading"><h2>案卷原件</h2>{item.state==='open'&&<Button loading={busy} onClick={()=>commands.chooseFile().then(f=>{if(f){select(f);fail('')}}).catch(()=>fail('无法打开文件选择器。'))}>选择原件</Button>}</div>
  <small>可拖入单个 DOCX、PDF 或图片。默认仅保存在本案，分析需另行授权。</small>
  {error&&<Alert type="error" message={error}/>}
- {files.map(f=><div className="row" key={f.file_id}><div><Tag>V{f.version_no}</Tag>{f.filename}<small>{f.segment_count} 段 · {f.analysis_authorized?'已授权':'未授权分析'}</small></div><Button disabled={busy} onClick={()=>read(f)}>查看原文</Button></div>)}
+ {files.map(f=><div className="row" key={f.file_id}><div><Tag>V{f.version_no}</Tag>{f.filename}<small>{f.segment_count} 段 · {f.analysis_authorized?'已授权':'未授权分析'}</small></div><Button disabled={busy} onClick={()=>read(f)}>查看原文</Button>
+ <Button disabled={busy} onClick={async()=>{lock(true);fail('');try{await commands.work({authorize_case_file:{matter_id:item.id,file_id:f.file_id,version:f.auth_version,allow:!f.analysis_authorized}});pick(picks.filter(p=>p.file_id!==f.file_id));await done()}catch{fail('授权状态未确认，请刷新。')}finally{lock(false)}}}>{f.analysis_authorized?'撤销授权':'允许分析'}</Button>
+ {f.analysis_authorized&&<Checkbox checked={picks.some(p=>p.file_id===f.file_id&&p.version===f.version_no&&p.auth_version===f.auth_version)} onChange={e=>{const others=picks.filter(p=>p.file_id!==f.file_id);pick(e.target.checked?[...others,{file_id:f.file_id,version:f.version_no,auth_version:f.auth_version}]:others)}}>选入材料</Checkbox>}</div>)}
  <Modal open={!!selected} title="确认原件归属" onCancel={()=>{select(null);setSeries('')}} okText="确认入卷" confirmLoading={busy} onOk={attach}>
  <div className="fields"><b>{caseLabel(item)}</b><p>{selected?.[1]}</p><Select aria-label="文件版本归属" value={series} onChange={setSeries} options={[{value:'',label:'作为新文件'},...versions.map(f=>({value:f.series_id,label:'追加至 '+f.filename+' · V'+(f.version_no+1)}))]}/></div></Modal>
  <Drawer title={view?.filename} width={650} open={!!view} onClose={()=>show(undefined)}>

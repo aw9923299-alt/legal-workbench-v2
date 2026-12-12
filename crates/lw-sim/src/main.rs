@@ -2,6 +2,7 @@
 //! may run concurrently, but a scenario always has one ordered event queue.
 mod m3;
 mod m4;
+mod m5;
 use lw_crypto::TokenCipher;
 use lw_integrations::{Fake, sample, sync};
 use lw_kernel::*;
@@ -274,6 +275,9 @@ async fn scenario(seed: u64) -> Result<()> {
     };
     db.link_matter(&m.source, &q.matter, now()).await?;
     let mut sel = Selection {
+        ranges: None,
+        case_files: None,
+        replace_ticket: None,
         matter_id: None,
         question: q.clone(),
         messages: vec![m.source.clone()],

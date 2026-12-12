@@ -138,6 +138,8 @@ pub enum Fault {
     Protocol,
     #[error("request timed out")]
     Timeout,
+    #[error("preview expired")]
+    TicketExpired,
     #[error("storage check failed")]
     Storage,
     #[error("invalid input or ineligible authority")]
@@ -297,6 +299,7 @@ pub fn authenticate(s: &UnixStream) -> Result<(), Fault> {
 }
 pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
     let seconds = match request {
+        Request::PreviewCodexManifest(_) => 300,
         Request::RunLocalOpinion(_)
         | Request::ConfirmOpinion(_)
         | Request::SyncScope(_)

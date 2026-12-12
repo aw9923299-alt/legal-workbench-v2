@@ -505,6 +505,9 @@ impl Engine {
                 }
                 let (p, _) = self
                     .prepare(lw_kernel::Selection {
+                        ranges: None,
+                        case_files: None,
+                        replace_ticket: None,
                         matter_id: None,
                         question: q,
                         messages: vec![],

@@ -14,6 +14,9 @@ use sqlx::{Connection, Row, SqliteConnection};
 use lw_kernel::{Preview, Selection, SourceAccessPolicy};
 pub struct Prepared {
     gate: Option<(Selection, Hash)>,
+    coverage: Vec<lw_kernel::Coverage>,
+    facts: std::collections::BTreeSet<String>,
+    blocked: bool,
     input: RunInput,
     question: Question,
     hits: Vec<Hit>,
@@ -21,7 +24,7 @@ pub struct Prepared {
 }
 impl Prepared {
     pub fn confirm(mut self) -> Result<Self> {
-        if self.gate.is_none() {
+        if self.blocked || self.gate.is_none() {
             return Err(Error::Denied);
         }
         let sealed = EvidenceManifest::freeze(self.input.manifest.evidence().clone(), ())
@@ -36,6 +39,81 @@ impl Prepared {
     }
     pub fn input(&self) -> &RunInput {
         &self.input
+    }
+    pub async fn inspect(&self, db: &Store, key: &str, after: u32) -> Result<lw_kernel::Report> {
+        if let Some((sel, _)) = &self.gate {
+            if sel.case_files.iter().flatten().any(|f| f.file_id == key) {
+                return db
+                    .case_segments(sel.matter_id.as_deref().ok_or(Error::Input)?, key, after)
+                    .await;
+            }
+            if !self
+                .coverage
+                .iter()
+                .any(|x| x.key == key && x.message.is_some())
+            {
+                let mut t = db.readers.begin().await?;
+                for s in &sel.messages {
+                    let resolved =
+                        super::access::resolve(&mut t, s, sel.matter_id.as_deref()).await?;
+                    for (f, raw, _) in resolved.materials {
+                        if hex::encode(sha256(&serde_json::to_vec(&(s, &f.id, f.document))?)) == key
+                            && f.authorized
+                            && f.available
+                        {
+                            let raw = raw.ok_or(Error::Denied)?;
+                            if !SourceAccessPolicy::safe_text(&raw) {
+                                return Err(Error::Denied);
+                            }
+                            return Ok(lw_kernel::Report::Segments(
+                                super::access::split_document(&raw)
+                                    .into_iter()
+                                    .enumerate()
+                                    .skip(after as usize)
+                                    .take(10)
+                                    .map(|(i, body)| lw_kernel::Segment {
+                                        ordinal: i as u32 + 1,
+                                        body,
+                                        locator: f.name.clone(),
+                                    })
+                                    .collect(),
+                            ));
+                        }
+                    }
+                }
+                return Err(Error::Denied);
+            }
+        }
+        self.inspect_message(key, after)
+    }
+    fn inspect_message(&self, key: &str, after: u32) -> Result<lw_kernel::Report> {
+        let data: serde_json::Value = serde_json::from_slice(self.input.context.expose())?;
+        let row = data["authorized_materials"]
+            .as_array()
+            .and_then(|a| a.iter().find(|v| v["key"] == key))
+            .ok_or(Error::Input)?;
+        let mut parts = vec![];
+        if let Some(body) = row["body"].as_str() {
+            parts.push(lw_kernel::Segment {
+                body: body.into(),
+                locator: key.into(),
+                ordinal: 1,
+            });
+        }
+        for seg in row["segments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["ordinal"].as_u64().unwrap_or(0) > u64::from(after))
+            .take(10)
+        {
+            parts.push(lw_kernel::Segment {
+                ordinal: serde_json::from_value(seg["ordinal"].clone())?,
+                body: serde_json::from_value(seg["body"].clone())?,
+                locator: seg["fact_id"].as_str().unwrap_or_default().into(),
+            });
+        }
+        Ok(lw_kernel::Report::Segments(parts))
     }
     pub fn messages(&self) -> &[lw_kernel::SourceRef] {
         self.gate
@@ -129,6 +207,22 @@ impl Store {
         replay: bool,
         now: i64,
     ) -> Result<Prepared> {
+        let mut tx = self.readers.begin().await?;
+        let id = super::cases::lookup(&mut tx, &q.matter, None).await?;
+        let version = case_version(&mut tx, id.as_deref()).await?;
+        drop(tx);
+        self.prepare_base(q, pins, replay, now, false, version)
+            .await
+    }
+    async fn prepare_base(
+        &self,
+        q: Question,
+        pins: (VersionPin, VersionPin),
+        replay: bool,
+        now: i64,
+        local_only: bool,
+        matter_version: u64,
+    ) -> Result<Prepared> {
         if q.matter.trim().is_empty()
             || q.matter.len() > 256
             || q.question.trim().is_empty()
@@ -152,7 +246,7 @@ impl Store {
             )
             .await?
             .verified_current;
-        if hits.is_empty() {
+        if hits.is_empty() && !local_only {
             return Err(Error::NoEvidence);
         }
         hits.truncate(8);
@@ -182,7 +276,7 @@ impl Store {
         let effective_at = if replay { 1797000000000 } else { now };
         let evidence = Evidence {
             matter: text(&q.matter)?,
-            matter_version: 1,
+            matter_version,
             artifact_version: 1,
             identity_id: text("local/self")?,
             auth_generation: 1,
@@ -202,6 +296,9 @@ impl Store {
         };
         Ok(Prepared {
             gate: None,
+            coverage: vec![],
+            facts: Default::default(),
+            blocked: false,
             input,
             question: q,
             hits,
@@ -210,20 +307,52 @@ impl Store {
     }
     pub async fn preview_codex_manifest(
         &self,
-        selection: Selection,
+        mut selection: Selection,
         pins: (VersionPin, VersionPin),
         live: bool,
         now: i64,
     ) -> Result<(Prepared, Preview)> {
-        let mut p = self
-            .prepare_opinion(selection.question.clone(), pins, !live, now)
-            .await?;
         let mut tx = self.readers.begin().await?;
+        selection.replace_ticket = None;
+        selection.matter_id = super::cases::lookup(
+            &mut tx,
+            &selection.question.matter,
+            selection.matter_id.as_deref(),
+        )
+        .await?;
+        let version = case_version(&mut tx, selection.matter_id.as_deref()).await?;
+        let mut p = self
+            .prepare_base(
+                selection.question.clone(),
+                pins,
+                !live,
+                now,
+                !selection.messages.is_empty()
+                    || selection.case_files.as_ref().is_some_and(|v| !v.is_empty()),
+                version,
+            )
+            .await?;
         let snapshot = super::access::collect(&mut tx, &selection).await?;
+        p.facts = snapshot.facts;
+        p.coverage = snapshot.coverage.clone();
         let gate = sha256(&serde_json::to_vec(&snapshot.context)?);
-        if !snapshot.context.is_empty() {
+        let duplicate: bool =
+            sqlx::query_scalar("SELECT count(*)>1 FROM legal_matters WHERE title=?")
+                .bind(&selection.question.matter)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !snapshot.context.is_empty() || version != 1 || live || duplicate {
             let mut data: serde_json::Value = serde_json::from_slice(p.input.context.expose())?;
-            data["authorized_materials"] = json!(snapshot.context);
+            if !snapshot.context.is_empty() {
+                data["authorized_materials"] = json!(snapshot.context);
+                data["coverage"] = json!(snapshot.coverage);
+                data["fact_policy"] = json!(
+                    "案件事实只引用实际入选的 fact_id，正式依据只引用现行 sources 中的 chunk_id。覆盖不全的文件仅作片段审查。"
+                );
+            }
+            if live || duplicate || !snapshot.context.is_empty() {
+                data["matter_id"] = json!(selection.matter_id)
+            }
             let bytes = serde_json::to_vec(&data)?;
             let mut e = p.input.manifest.evidence().clone();
             if let Some((id, generation, fence)) = snapshot.binding {
@@ -231,6 +360,7 @@ impl Store {
                 e.auth_generation = generation;
                 e.revocation_fence = fence;
             }
+            e.matter_version = version;
             e.messages = snapshot.revisions;
             e.attachment_hashes = snapshot.hashes;
             e.content_hash = sha256(&bytes);
@@ -240,9 +370,14 @@ impl Store {
         p.gate = Some((selection, gate));
         recheck(&mut tx, &p, now).await?;
         let bytes = p.input.context.expose().len() as u32;
-        if bytes > 512 * 1024 {
-            return Err(Error::Input);
-        }
+        let blocked = if snapshot.overflow || bytes > 512 * 1024 {
+            Some("材料超出预算，禁止按全文提交。请指定段落范围或分批核对。".into())
+        } else if p.hits.is_empty() {
+            Some("没有命中现行正式依据。仅供本地核对，可将人工意见记入事项摘要。".into())
+        } else {
+            None
+        };
+        p.blocked = blocked.is_some();
         let mut versions = p
             .hits
             .iter()
@@ -256,6 +391,8 @@ impl Store {
         versions.sort();
         versions.dedup();
         let preview = Preview {
+            coverage: snapshot.coverage,
+            blocked,
             ticket: String::new(),
             message_count: p.input.manifest.evidence().messages.len() as u32,
             files: snapshot.names,
@@ -272,6 +409,9 @@ impl Store {
         recheck(&mut tx, p, now).await
     }
     pub async fn begin_opinion(&self, p: &Prepared, nonce: [u8; 32], now: i64) -> Result<Lease> {
+        if p.blocked {
+            return Err(Error::Input);
+        }
         let run = hex::encode(&nonce[..16]);
         let token = nonce[16..].try_into().unwrap();
         let hash = p.input.manifest.digest();
@@ -280,6 +420,14 @@ impl Store {
         let explicit = p.gate.as_ref().and_then(|g| g.0.matter_id.as_deref());
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
+        if explicit.is_none()
+            && p.gate.is_some()
+            && super::cases::lookup(&mut tx, &p.question.matter, None)
+                .await?
+                .is_some()
+        {
+            return Err(Error::Conflict);
+        }
         recheck(&mut tx, p, now).await?;
         let matter =
             super::cases::resolve(&mut tx, &p.question.matter, explicit, "local", now).await?;
@@ -296,6 +444,14 @@ impl Store {
             .bind(now)
             .execute(&mut *tx)
             .await?;
+        let bound: String =
+            sqlx::query_scalar("SELECT matter_id FROM evidence_manifests WHERE digest=?")
+                .bind(hash.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+        if matter != bound {
+            return Err(Error::Conflict);
+        }
         let context = std::str::from_utf8(p.input.context.expose()).map_err(|_| Error::Invalid)?;
         sqlx::query("INSERT INTO opinion_contexts VALUES(?,?) ON CONFLICT DO NOTHING")
             .bind(hash.as_slice())
@@ -310,6 +466,18 @@ impl Store {
         .bind(&run)
         .execute(&mut *tx)
         .await?;
+        if let Some((mut selection, _)) = p.gate.clone() {
+            selection.matter_id = Some(matter.clone());
+            sqlx::query("INSERT INTO run_coverage VALUES(?,?,?,?,?,?)")
+                .bind(&run)
+                .bind(&matter)
+                .bind(p.input.manifest.evidence().matter_version as i64)
+                .bind(serde_json::to_string(&selection)?)
+                .bind(serde_json::to_string(&p.coverage)?)
+                .bind(serde_json::to_string(&p.facts)?)
+                .execute(&mut *tx)
+                .await?;
+        }
         ledger::append(&mut tx, now, "opinion.queued", hash).await?;
         tx.commit().await?;
         drop(w);
@@ -327,7 +495,7 @@ impl Store {
             return Err(Error::Conflict);
         }
         let used = o
-            .validate(p.question.stage, &p.hits)
+            .validate_sources(p.question.stage, &p.hits, &p.facts)
             .map_err(|_| Error::Ungrounded)?;
         let rendered = serde_json::to_string(o)?;
         if rendered.len() > 256 * 1024 {
@@ -494,7 +662,13 @@ impl Store {
         for k in ids {
             citations.push(excerpt(&mut tx, id, &k, now).await?.citation)
         }
+        let saved: Option<String> =
+            sqlx::query_scalar("SELECT coverage_json FROM run_coverage WHERE run_id=?")
+                .bind(row.try_get::<&str, _>("run_id")?)
+                .fetch_optional(&mut *tx)
+                .await?;
         Ok(Detail {
+            coverage: saved.map(|x| serde_json::from_str(&x)).transpose()?,
             artifact_id: id.into(),
             package_id: row.try_get("package_id")?,
             run_id: row.try_get("run_id")?,
@@ -543,8 +717,26 @@ async fn excerpt(c: &mut SqliteConnection, id: &str, chunk: &str, now: i64) -> R
     })
 }
 
+async fn case_version(c: &mut SqliteConnection, id: Option<&str>) -> Result<u64> {
+    if let Some(id) = id {
+        let version: i64 = sqlx::query_scalar(
+            "SELECT version FROM legal_matters WHERE id=? AND state='open' AND owner='self'",
+        )
+        .bind(id)
+        .fetch_optional(c)
+        .await?
+        .ok_or(Error::Conflict)?;
+        return Ok(version as u64);
+    }
+    Ok(1)
+}
 async fn recheck(c: &mut SqliteConnection, p: &Prepared, now: i64) -> Result<()> {
     if let Some((selection, expected)) = &p.gate {
+        if case_version(c, selection.matter_id.as_deref()).await?
+            != p.input.manifest.evidence().matter_version
+        {
+            return Err(Error::Conflict);
+        }
         for s in &selection.messages {
             super::work::unchanged(c, s).await?
         }

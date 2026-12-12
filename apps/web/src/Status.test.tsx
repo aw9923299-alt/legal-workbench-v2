@@ -83,7 +83,7 @@ test('retired sources show warnings and a rejected excerpt clears the opinion', 
   const citation = {chunk_id:'v.1',version_id:'v',title:'失效资料',clause_path:'第八条',text_sha256:'abc',
     current:false,cited_pool:'verified_current',current_pool:'historical_only'} as const;
   const claim={text:'合成内部判断',source_refs:['v.1']};
-  vi.mocked(commands.getOpinionDetail).mockResolvedValue({
+  vi.mocked(commands.getOpinionDetail).mockResolvedValue({coverage:null,
     artifact_id:'a',package_id:'p',run_id:'r',question:{stage:'contract_review',matter:'合成案',question:'上限'},
     opinion:{facts:[claim],issues:[],formal_legal_basis:[],analysis:[],risks:[],recommended_actions:[],
       missing_information:['合同附件'],confidence_percent:50,specialist:[]},
@@ -101,7 +101,7 @@ test('retired sources show warnings and a rejected excerpt clears the opinion', 
   expect(screen.queryByText(/合成内部判断/)).toBeNull();
 });
 test('no agent execution before preview confirmation and stale tickets clear the workspace', async()=>{
-  vi.mocked(commands.previewCodexManifest).mockResolvedValue({
+  vi.mocked(commands.previewCodexManifest).mockResolvedValue({coverage:[],blocked:null,
     ticket:'opaque',live:false,bytes:230,tokens:58,message_count:0,files:['获准.txt'],
     versions:['模拟制度 · v1'],excluded:['拦截.txt · 未逐件授权']
   });

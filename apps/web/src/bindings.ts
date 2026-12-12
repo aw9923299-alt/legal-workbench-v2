@@ -23,8 +23,8 @@ export const commands = {
 	listKnowledgeVersions: (page: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Version_Serialize>>("list_knowledge_versions", { page }, options),
 	updateKnowledgeMetadata: (metadata: Metadata_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Change_Serialize>("update_knowledge_metadata", { metadata }, options),
 	searchKnowledge: (search: Search_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Matches_Serialize>("search_knowledge", { search }, options),
-	runLocalOpinion: (question: Question, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("run_local_opinion", { question }, options),
-	getOpinionDetail: (artifactId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("get_opinion_detail", { artifactId }, options),
+	runLocalOpinion: (question: Question, options?: InvokeOptions) => __TAURI_INVOKE<Detail_Serialize>("run_local_opinion", { question }, options),
+	getOpinionDetail: (artifactId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail_Serialize>("get_opinion_detail", { artifactId }, options),
 	getCitationExcerpt: (artifactId: string, chunkId: string, options?: InvokeOptions) => __TAURI_INVOKE<Excerpt_Serialize>("get_citation_excerpt", { artifactId, chunkId }, options),
 	feishuStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Accounts>("feishu_status", undefined, options),
 	startOauth: (options?: InvokeOptions) => __TAURI_INVOKE<OAuthStart>("start_oauth", undefined, options),
@@ -41,8 +41,8 @@ export const commands = {
 	linkMatter: (arg: Link_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("link_matter", { arg }, options),
 	listDeadlines: (arg: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Deadline_Serialize>>("list_deadlines", { arg }, options),
 	ackDeadline: (arg: Ack, options?: InvokeOptions) => __TAURI_INVOKE<number>("ack_deadline", { arg }, options),
-	previewCodexManifest: (arg: Selection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Preview>("preview_codex_manifest", { arg }, options),
-	confirmOpinion: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("confirm_opinion", { arg }, options),
+	previewCodexManifest: (arg: Selection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Preview_Serialize>("preview_codex_manifest", { arg }, options),
+	confirmOpinion: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail_Serialize>("confirm_opinion", { arg }, options),
 };
 
 /** Built-in Tauri events */
@@ -297,6 +297,32 @@ export type Claim = {
 	source_refs: string[],
 };
 
+export type Coverage = Coverage_Serialize | Coverage_Deserialize;
+
+export type Coverage_Deserialize = {
+	key: string,
+	name: string,
+	message?: SourceRef | null,
+	summary: string,
+	total: number,
+	included: number,
+	start: number,
+	end: number,
+	excluded: string,
+};
+
+export type Coverage_Serialize = {
+	key: string,
+	name: string,
+	message: SourceRef | null,
+	summary: string,
+	total: number,
+	included: number,
+	start: number,
+	end: number,
+	excluded: string,
+};
+
 export type Deadline = Deadline_Serialize | Deadline_Deserialize;
 
 export type Deadline_Deserialize = {
@@ -337,7 +363,23 @@ export type Desk_Serialize = {
 	api: boolean,
 };
 
-export type Detail = {
+export type Detail = Detail_Serialize | Detail_Deserialize;
+
+export type Detail_Deserialize = {
+	coverage?: Coverage_Deserialize[] | null,
+	artifact_id: string,
+	package_id: string,
+	run_id: string,
+	question: Question,
+	opinion: Opinion,
+	citations: Citation[],
+	archive_hash: string,
+	archived: boolean,
+	replayed: boolean,
+};
+
+export type Detail_Serialize = {
+	coverage: Coverage_Serialize[] | null,
 	artifact_id: string,
 	package_id: string,
 	run_id: string,
@@ -427,7 +469,13 @@ export type Excerpt_Serialize = {
 	valid_until: string | null,
 };
 
-export type Fault = "rollback_detected" | "ledger_diverged" | "checkpoint_invalid" | "bad_backup" | "non_empty" | "protected" | "round_trip" | "auth_cancelled" | "auth_failed" | "spot_required" | "denied" | "unavailable" | "protocol" | "timeout" | "storage" | "input" | "conflict" | { ambiguous: ([string, string])[] } | "encrypted" | "macro" | "limit" | "invalid_document" | "cassette_miss" | "no_evidence" | "ungrounded" | "runtime";
+export type Fault = "rollback_detected" | "ledger_diverged" | "checkpoint_invalid" | "bad_backup" | "non_empty" | "protected" | "round_trip" | "auth_cancelled" | "auth_failed" | "spot_required" | "denied" | "unavailable" | "protocol" | "timeout" | "ticket_expired" | "storage" | "input" | "conflict" | { ambiguous: ([string, string])[] } | "encrypted" | "macro" | "limit" | "invalid_document" | "cassette_miss" | "no_evidence" | "ungrounded" | "runtime";
+
+export type FilePick = {
+	file_id: string,
+	version: number,
+	auth_version: number,
+};
 
 export type Health = {
 	version: string,
@@ -617,7 +665,7 @@ export type Packet_Deserialize = {
 	reason: string,
 	actor: string,
 	at: string,
-	source?: Detail | null,
+	source?: Detail_Deserialize | null,
 	valid: boolean,
 	old: boolean,
 	note: string,
@@ -631,7 +679,7 @@ export type Packet_Serialize = {
 	reason: string,
 	actor: string,
 	at: string,
-	source: Detail | null,
+	source: Detail_Serialize | null,
 	valid: boolean,
 	old: boolean,
 	note: string,
@@ -680,7 +728,24 @@ export type ParagraphQuery = {
 	expected: string,
 };
 
-export type Preview = {
+export type Preview = Preview_Serialize | Preview_Deserialize;
+
+export type Preview_Deserialize = {
+	coverage: Coverage_Deserialize[],
+	blocked?: string | null,
+	ticket: string,
+	message_count: number,
+	files: string[],
+	versions: string[],
+	excluded: string[],
+	bytes: number,
+	tokens: number,
+	live: boolean,
+};
+
+export type Preview_Serialize = {
+	coverage: Coverage_Serialize[],
+	blocked: string | null,
 	ticket: string,
 	message_count: number,
 	files: string[],
@@ -823,6 +888,9 @@ export type Segment = {
 export type Selection = Selection_Serialize | Selection_Deserialize;
 
 export type Selection_Deserialize = {
+	ranges?: SourceRange[] | null,
+	case_files?: FilePick[] | null,
+	replace_ticket?: string | null,
 	matter_id?: string | null,
 	question: Question,
 	messages: SourceRef[],
@@ -830,6 +898,9 @@ export type Selection_Deserialize = {
 };
 
 export type Selection_Serialize = {
+	ranges: SourceRange[] | null,
+	case_files: FilePick[] | null,
+	replace_ticket: string | null,
 	matter_id: string | null,
 	question: Question,
 	messages: SourceRef[],
@@ -839,6 +910,13 @@ export type Selection_Serialize = {
 export type SkippedEdit = {
 	index: number,
 	reason: string,
+};
+
+export type SourceRange = {
+	key: string,
+	start: number,
+	end: number,
+	omit: boolean,
 };
 
 export type SourceRef = {
@@ -900,109 +978,127 @@ export type Version_Serialize = {
 
 export type Work = Work_Serialize | Work_Deserialize;
 
-export type Work_Deserialize = "desk" | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ edit_case: {
+export type Work_Deserialize = "desk" | ({ authorize_case_file: {
+	matter_id: string,
+	file_id: string,
+	version: number,
+	allow: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inspect_manifest_source: {
+	ticket: string,
+	key: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ edit_case: {
 	matter_id: string,
 	version: number,
 	info: CaseInfo,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ attach_case_file: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ attach_case_file: {
 	matter_id: string,
 	series_id?: string | null,
 	path: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case_segments: {
+} }) & { action?: never; add_deadline?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case_segments: {
 	matter_id: string,
 	file_id: string,
 	after: number,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ add_deadline: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ add_deadline: {
 	matter_id?: string | null,
 	title: string,
 	due: string,
-} }) & { action?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+} }) & { action?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
 	filter: string,
 	cursor: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
 	matter_id?: string | null,
 	source: SourceRef,
 	choice: string,
 	title: string,
 	changes: Changes,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
 	id: string,
 	version: number,
 	choice: string,
 	changes: Changes,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
 	matter: string,
 	item: string,
 	op: string,
 	value: string,
-} }) & { add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Deserialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+} }) & { add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Deserialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
 	source: SourceRef,
 	attachment: string,
 	filename: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
 	id: string,
 	api: boolean,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
 	comm_id: string,
 	sent_at: string,
 	note: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
 	comm_id: string,
 	accepted: boolean,
 	note: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
 
-export type Work_Serialize = "desk" | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ edit_case: {
+export type Work_Serialize = "desk" | ({ authorize_case_file: {
+	matter_id: string,
+	file_id: string,
+	version: number,
+	allow: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inspect_manifest_source: {
+	ticket: string,
+	key: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ edit_case: {
 	matter_id: string,
 	version: number,
 	info: CaseInfo,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ attach_case_file: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ attach_case_file: {
 	matter_id: string,
 	series_id: string | null,
 	path: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case_segments: {
+} }) & { action?: never; add_deadline?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case_segments: {
 	matter_id: string,
 	file_id: string,
 	after: number,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ add_deadline: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ add_deadline: {
 	matter_id: string | null,
 	title: string,
 	due: string,
-} }) & { action?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+} }) & { action?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
 	filter: string,
 	cursor: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
 	matter_id: string | null,
 	source: SourceRef,
 	choice: string,
 	title: string,
 	changes: Changes,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
 	id: string,
 	version: number,
 	choice: string,
 	changes: Changes,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
 	matter: string,
 	item: string,
 	op: string,
 	value: string,
-} }) & { add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Serialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+} }) & { add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Serialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
 	source: SourceRef,
 	attachment: string,
 	filename: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
 	id: string,
 	api: boolean,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
 	comm_id: string,
 	sent_at: string,
 	note: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
 	comm_id: string,
 	accepted: boolean,
 	note: string,
-} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; case?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

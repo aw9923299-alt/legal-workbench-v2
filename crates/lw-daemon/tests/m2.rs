@@ -43,6 +43,9 @@ async fn preview_once_before_dispatch_permissions_and_recall() {
     meta.verified_by = Some("人工核验".into());
     ask(Q::UpdateKnowledgeMetadata(meta)).await.unwrap();
     let mut data = Selection {
+        ranges: None,
+        case_files: None,
+        replace_ticket: None,
         matter_id: None,
         question: Question {
             stage: Stage::ContractReview,
@@ -61,14 +64,14 @@ async fn preview_once_before_dispatch_permissions_and_recall() {
     CLOCK.0.fetch_add(120001, Ordering::SeqCst);
     assert_eq!(
         ask(Q::ConfirmOpinion(first.ticket)).await,
-        Err(Fault::Denied)
+        Err(Fault::TicketExpired)
     );
     let R::Preview(next) = preview(data.clone()).await.unwrap() else {
         panic!()
     };
     let confirm = Q::ConfirmOpinion(next.ticket);
     assert!(matches!(ask(confirm.clone()).await,Ok(R::Opinion(d)) if d.archived&&d.replayed));
-    assert_eq!(ask(confirm).await, Err(Fault::Denied));
+    assert_eq!(ask(confirm).await, Err(Fault::TicketExpired));
     let R::Accounts(accounts) = ask(Q::FeishuStatus).await.unwrap() else {
         panic!()
     };

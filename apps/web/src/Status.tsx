@@ -32,7 +32,7 @@ export const messages: Record<Fault, string> = {
   denied: '没有访问权限。请核对当前 macOS 用户和引擎目录权限。',
   unavailable: '无法连接本机引擎。请启动本机引擎，并在桌面应用中重试。',
   protocol: '客户端与引擎的协议不兼容。请检查两者版本。',
-  timeout: '本机检查超时，请稍后重试。',
+  ticket_expired:'清单已过期或已使用，请重新预览后确认。',timeout: '核对或分析超时，已保留输入。请检查结果后重新预览。',
   storage: '存储检查失败。请保留现有数据，检查磁盘和数据库状态。',
 };
 

@@ -132,6 +132,17 @@ value!(Verdict {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
     Desk,
+    AuthorizeCaseFile {
+        matter_id: String,
+        file_id: String,
+        version: u32,
+        allow: bool,
+    },
+    InspectManifestSource {
+        ticket: String,
+        key: String,
+        after: u32,
+    },
     CreateLocalCase(CaseInfo),
     EditCase {
         matter_id: String,

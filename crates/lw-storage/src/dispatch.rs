@@ -52,7 +52,7 @@ async fn blob(c: &mut Db, v: &Vault, s: &str, now: i64) -> Result<Hash> {
     Ok(h)
 }
 async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEmptyText)> {
-    let row=sqlx::query("SELECT e.matter_id,e.frozen_json,e.digest,o.context_json,l.opinion_json FROM review_packages p JOIN local_opinions l ON l.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN opinion_contexts o ON o.manifest_hash=e.digest WHERE p.id=? AND p.purpose='internal'").bind(id).fetch_one(&mut *c).await?;
+    let row=sqlx::query("SELECT e.matter_id,e.frozen_json,e.digest,o.context_json,l.opinion_json,l.run_id FROM review_packages p JOIN local_opinions l ON l.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN opinion_contexts o ON o.manifest_hash=e.digest WHERE p.id=? AND p.purpose='internal'").bind(id).fetch_one(&mut *c).await?;
     let raw: &str = row.try_get("frozen_json")?;
     require(sha256(raw.as_bytes()) == row.try_get::<&[u8], _>("digest")?)?;
     let (_, ev, _): (String, Evidence, ()) = serde_json::from_str(raw)?;
@@ -65,8 +65,36 @@ async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEm
             return Err(Error::Ungrounded);
         }
     }
-    if let Some(materials) = data["authorized_materials"].as_array() {
+    let frozen: Option<(String, u32)> =
+        sqlx::query_as("SELECT selection_json,matter_version FROM run_coverage WHERE run_id=?")
+            .bind(row.try_get::<&str, _>("run_id")?)
+            .fetch_optional(&mut *c)
+            .await?;
+    if let Some((selection, version)) = frozen {
+        let selection: Selection = serde_json::from_str(&selection)?;
+        let current: u32 =
+            sqlx::query_scalar("SELECT version FROM legal_matters WHERE id=? AND state='open'")
+                .bind(row.try_get::<&str, _>("matter_id")?)
+                .fetch_one(&mut *c)
+                .await?;
+        require(version == current)?;
+        let snapshot = access::collect(c, &selection).await?;
+        require(
+            !snapshot.overflow
+                && snapshot.context.as_slice()
+                    == data["authorized_materials"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default(),
+        )?;
+        for s in &selection.messages {
+            unchanged(c, s).await?
+        }
+    } else if let Some(materials) = data["authorized_materials"].as_array() {
         let mut selection = Selection {
+            ranges: None,
+            case_files: None,
+            replace_ticket: None,
             matter_id: row.try_get("matter_id")?,
             question: serde_json::from_value(data["request"].clone())?,
             messages: vec![],
@@ -89,7 +117,17 @@ async fn origin(c: &mut Db, id: &str, now: i64) -> Result<(Evidence, Hash, NonEm
     let opinion = text(row.try_get("opinion_json")?)?;
     // Bind the complete structured claims (including missing materials), not just the prompt.
     let citations:Vec<(String,String,String)>=sqlx::query_as("SELECT x.chunk_id,x.version_id,hex(x.text_sha256) FROM opinion_citations x JOIN local_opinions l ON l.artifact_id=x.artifact_id WHERE l.package_id=? ORDER BY x.chunk_id").bind(id).fetch_all(&mut *c).await?;
-    let pin = sha256(&serde_json::to_vec(&(raw, &opinion, citations))?);
+    let edited: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT final_hash FROM review_records WHERE package_id=? AND decision='edited'",
+    )
+    .bind(id)
+    .fetch_optional(&mut *c)
+    .await?;
+    let pin = if let Some(h) = edited {
+        sha256(&serde_json::to_vec(&(raw, &opinion, citations, h))?)
+    } else {
+        sha256(&serde_json::to_vec(&(raw, &opinion, citations))?)
+    };
     Ok((ev, pin, opinion))
 }
 async fn build(
