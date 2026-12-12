@@ -187,3 +187,131 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
     assert!(rec.0.lock().unwrap().is_empty());
     Ok(())
 }
+
+pub async fn handoff(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let at = c.unix_ms();
+    let matter = id(db
+        .save_case(
+            None,
+            &CaseInfo {
+                title: "手动交付".into(),
+                source_channel: "wechat".into(),
+                counterparty: "甲".into(),
+                category: "合同".into(),
+                requester: "".into(),
+                risk_level: "".into(),
+                summary: "".into(),
+            },
+            at,
+        )
+        .await?);
+    let (raw, mut edits) = lw_parser::redline::sample();
+    let src = dir.join("案卷.docx");
+    std::fs::write(&src, raw)?;
+    let file = id(db
+        .attach_file(
+            v,
+            &matter,
+            None,
+            src.display().to_string(),
+            Arc::new(Pages),
+            at,
+        )
+        .await?);
+    let mut ambiguous = edits[0].clone();
+    ambiguous.expected = "。".into();
+    let mut plan = RedlinePlan {
+        version_id: file,
+        matter_id: Some(matter.clone()),
+        confirmed: None,
+        edits: vec![ambiguous],
+    };
+    assert!(db.export_docx_redline(v, plan.clone(), at).await.is_err());
+    edits[0].comment = "甲 & 乙 <甲> | 丙\n补充".into();
+    plan.edits = edits;
+    let r = db.export_docx_redline(v, plan, at).await?;
+    assert!(
+        !r.preview.contains("&amp;")
+            && r.preview.contains("甲 & 乙")
+            && r.preview.contains("\\|")
+            && r.preview.contains("<br>")
+    );
+    let dest = dir.join(&r.display_name);
+    let path = dest.to_str().unwrap();
+    let hash = db.save_delivery_copy(v, &r.export_id, path, at).await?;
+    assert!(
+        db.save_delivery_copy(v, &r.export_id, path, at)
+            .await
+            .is_err()
+    );
+    assert_ne!(
+        dest.metadata()?.ino(),
+        dir.join("vault/archive").join(&r.docx).metadata()?.ino()
+    );
+    assert_eq!(hex::encode(sha256(&std::fs::read(dest)?)), hash);
+    for n in 0..3 {
+        let d = Draft {
+            matter: matter.clone(),
+            parent: None,
+            previous: None,
+            target: SourceRef {
+                scope: "local".into(),
+                message: "wechat".into(),
+                revision: 1,
+            },
+            local: Some(ManualTarget {
+                channel: "wechat".into(),
+                name: "业务".into(),
+                description: "仅测试".into(),
+            }),
+            copy: Some(DeliveryCopy {
+                hash: hash.clone(),
+                export_id: r.export_id.clone(),
+            }),
+            body: format!("回执测试 {n}"),
+        };
+        let pkg = db.draft(v, &d, at).await?;
+        db.review(
+            v,
+            &Verdict {
+                id: pkg.clone(),
+                decision: "as_is".into(),
+                body: String::new(),
+                expected: hex::encode(sha256(d.body.as_bytes())),
+                reason: String::new(),
+            },
+            at,
+        )
+        .await?;
+        let auth = |api| {
+            FakeAuthProvider
+                .authenticate("测试", Store::challenge(&pkg, api), c)
+                .unwrap()
+        };
+        assert!(
+            db.enqueue_delivery(v, &pkg, true, auth(true), at)
+                .await
+                .is_err()
+        );
+        let comm = db
+            .enqueue_delivery(v, &pkg, false, auth(false), at)
+            .await?
+            .id;
+        if n == 2 {
+            db.confirm_manual_handoff(&comm, at, "已发", at).await?
+        } else {
+            db.cancel_handoff(&comm, "核验", n == 1, at).await?
+        }
+        assert!(db.cancel_handoff(&comm, "再次", false, at).await.is_err());
+        let p = db.packet(v, &pkg, at).await?;
+        assert_eq!(p.card.state, ["not_sent", "unknown", "accepted"][n]);
+        assert_eq!(p.copy, d.copy);
+        if n == 1 {
+            db.reconcile_unknown_communication(&comm, false, "核实未发", at)
+                .await?
+        }
+    }
+    db.publish_deliveries(v).await?;
+    Ok(())
+}

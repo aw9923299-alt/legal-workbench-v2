@@ -5,6 +5,7 @@ const M5: &[&str] = &[
     include_str!("../migrations/0006_m5_local_cases_and_files.sql"),
     include_str!("../migrations/0007_m5_manifest_coverage_and_consistency.sql"),
     include_str!("../migrations/0008_m5_deadlines_and_case_lifecycle.sql"),
+    include_str!("../migrations/0009_m5_deliverables_and_handoff.sql"),
 ];
 pub const SCHEMA: u32 = 5 + M5.len() as u32;
 mod backup;

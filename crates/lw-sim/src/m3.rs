@@ -150,6 +150,8 @@ pub async fn simulate(seed: u64) -> Result<()> {
             .is_err()
     );
     let draft = |body: &str, derived: bool| Draft {
+        local: None,
+        copy: None,
         matter: matter.clone(),
         target: s.clone(),
         body: body.into(),
@@ -288,6 +290,8 @@ pub async fn simulate(seed: u64) -> Result<()> {
             .draft(
                 &vault,
                 &Draft {
+                    local: None,
+                    copy: None,
                     previous: Some(api),
                     ..draft("重审", false)
                 },
@@ -378,6 +382,7 @@ pub async fn simulate(seed: u64) -> Result<()> {
     db.change(&action(&a, "done", ""), now()).await?;
     db.sim_delivery_check().await?;
     super::m4::simulate(&db, &vault, dir.path(), &c, seed).await?;
+    super::m5::handoff(&db, &vault, dir.path(), &c).await?;
     assert!(db.verify_ledger().await?.first_invalid.is_none());
     Ok(())
 }

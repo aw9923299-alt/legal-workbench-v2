@@ -89,6 +89,8 @@ async fn verified_pair_replays_and_corrupt_cas_aborts_backup() -> Result<()> {
         .export_docx_redline(
             &v,
             RedlinePlan {
+                matter_id: None,
+                confirmed: None,
                 version_id: version.meta.version_id,
                 edits,
             },

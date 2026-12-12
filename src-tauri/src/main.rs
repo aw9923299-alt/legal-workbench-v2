@@ -1,11 +1,14 @@
 mod native;
 use lw_rpc::{self as rpc, Fault, Health, LedgerStatus, Request, Response, VaultStatus};
-use native::{choose_file, dropped_file};
+use native::{choose_file, dropped_file, reveal_copy, save_delivery_copy};
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands};
 
 #[tauri::command]
 async fn work(mut arg: rpc::Work) -> Result<rpc::Report, Fault> {
+    if matches!(arg, rpc::Work::SaveDeliveryCopy { .. }) {
+        return Err(Fault::Denied);
+    }
     if let rpc::Work::AttachCaseFile { path, .. } = &mut arg {
         *path = native::take(path)?;
     }
@@ -267,6 +270,8 @@ fn commands() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(collect_commands![
         work,
         choose_file,
+        save_delivery_copy,
+        reveal_copy,
         dropped_file,
         find_docx_paragraphs,
         export_docx_redline,

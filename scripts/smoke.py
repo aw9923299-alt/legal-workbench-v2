@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = 8
+SCHEMA = 9
 BIN = ROOT / "target/debug"
 
 

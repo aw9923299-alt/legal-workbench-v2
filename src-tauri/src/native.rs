@@ -78,3 +78,62 @@ pub async fn choose_file() -> Result<Option<(String, String)>, Fault> {
     ))
     .map(Some)
 }
+
+static SAVED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+#[tauri::command]
+pub async fn save_delivery_copy(id: String, name: String) -> Result<Option<String>, Fault> {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', ':', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(Fault::Input);
+    }
+    let out=tauri::async_runtime::spawn_blocking(move||std::process::Command::new("/usr/bin/osascript").args(["-e","on run argv","-e","return POSIX path of (choose file name with prompt \"另存独立副本，不覆盖已有文件\" default name (item 1 of argv))","-e","end run","--",&name]).output()).await.map_err(|_|Fault::Runtime)??;
+    if !out.status.success() {
+        return if String::from_utf8_lossy(&out.stderr).contains("-128") {
+            Ok(None)
+        } else {
+            Err(Fault::Input)
+        };
+    }
+    let path = String::from_utf8(out.stdout)
+        .map_err(|_| Fault::Input)?
+        .trim_end_matches('\n')
+        .to_string();
+    let arg = lw_rpc::Work::SaveDeliveryCopy {
+        export_id: id.clone(),
+        path: path.clone(),
+    };
+    let lw_rpc::Response::Report(r) =
+        lw_rpc::call(&lw_rpc::home()?, lw_rpc::Request::Work(Box::new(arg))).await?
+    else {
+        return Err(Fault::Protocol);
+    };
+    let lw_rpc::Report::Id(h) = *r else {
+        return Err(Fault::Protocol);
+    };
+    *SAVED.lock().map_err(|_| Fault::Input)? = Some((id, path.into()));
+    Ok(Some(h))
+}
+#[tauri::command]
+pub async fn reveal_copy(id: String) -> Result<(), Fault> {
+    let (k, path) = SAVED
+        .lock()
+        .map_err(|_| Fault::Input)?
+        .clone()
+        .ok_or(Fault::Input)?;
+    if k != id || !path.symlink_metadata()?.is_file() {
+        return Err(Fault::Input);
+    }
+    if std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(path)
+        .status()?
+        .success()
+    {
+        Ok(())
+    } else {
+        Err(Fault::Input)
+    }
+}

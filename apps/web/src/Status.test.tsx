@@ -151,7 +151,7 @@ import {PageView} from './Workspace'
 const recipient={name:'测试收件人',tail:'8136',kind:'group',conversation:'chat8136',target_type:'reply',source:{scope:'s',message:'msg',revision:1}}
 const external:ReviewCard={internal:false,id:'r',matter:'case',title:'外发案例',artifact:'a',version:1,comm:null,mode:null,derived:null,target:recipient,state:'',decision:''}
 function arrange(card:ReviewCard,props:Partial<Packet>={}){
- const packet:Packet={card,original:'原正文',digest:'sha',body:'原正文',reason:'',actor:'self',at:'1',source:null,valid:true,old:false,note:'',...props}
+ const packet:Packet={successor:false,copy:null,dispatched_at:null,archive:false,auth_method:null,card,original:'原正文',digest:'sha',body:'原正文',reason:'',actor:'self',at:'1',source:null,valid:true,old:false,note:'',...props}
  vi.mocked(commands.work).mockImplementation(async w=>{
   if(w==='desk')return {desk:{...desk,reviews:[card]}}
   if(typeof w==='object'&&w.packet)return {packet}

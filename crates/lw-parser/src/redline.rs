@@ -26,9 +26,10 @@ fn esc(s: &str) -> String {
     quick_xml::escape::escape(s).into_owned()
 }
 fn md(s: &str) -> String {
-    esc(s)
-        .replace('\\', "\\\\")
+    s.replace('\\', "\\\\")
         .replace('|', "\\|")
+        .replace('<', "\\<")
+        .replace('>', "\\>")
         .replace(['\r', '\n'], "<br>")
 }
 fn xml(s: &str) -> Result<Document<'_>> {
@@ -350,9 +351,10 @@ pub fn export_docx_redline(bytes: &[u8], edits: &[Edit]) -> Result<Output> {
             || e.author.trim().is_empty()
             || e.author.len() > 256
             || e.comment.trim_end() != e.comment
-            || [e.expected.as_str(), &e.replacement, &e.comment, &e.author]
+            || !clean(&e.author)
+            || [e.expected.as_str(), &e.replacement, &e.comment]
                 .iter()
-                .any(|s| s.len() > 8192 || !clean(s))
+                .any(|s| s.len() > 8192 || !clean(&s.replace('\n', "")))
             || !e.utc.ends_with('Z')
             || time::OffsetDateTime::parse(&e.utc, &time::format_description::well_known::Rfc3339)
                 .is_err()

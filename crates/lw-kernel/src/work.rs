@@ -130,8 +130,30 @@ value!(Proposal {
 value!(Card{id:String,matter:String,title:String,internal:bool,artifact:String,decision:String,state:String,comm:Option<String>,mode:Option<String>,derived:Option<String>,target:Option<Recipient>,version:u32});
 value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool});
 value!(Dossier{files:Vec<CaseFile>,actions:Vec<ActionItem>,letters:Vec<Letter>});
-value!(Packet{card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
-value!(Draft{matter:String,target:SourceRef,body:String,parent:Option<String>,previous:Option<String>});
+value!(Packet{successor:bool,dispatched_at:Option<String>,auth_method:Option<String>,archive:bool,copy:Option<DeliveryCopy>,card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
+value!(ManualTarget {
+    channel: String,
+    name: String,
+    description: String
+});
+value!(DeliveryCopy {
+    export_id: String,
+    hash: String
+});
+value!(CaseExport{export_id:String,name:String,hash:String,saved:bool,skipped:u32,applied:u32,case_file_id:Option<String>});
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct Draft {
+    pub matter: String,
+    pub target: SourceRef,
+    pub body: String,
+    pub parent: Option<String>,
+    pub previous: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<ManualTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<DeliveryCopy>,
+}
 value!(Verdict {
     id: String,
     decision: String,
@@ -142,6 +164,16 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    ListCaseExports(String),
+    SaveDeliveryCopy {
+        export_id: String,
+        path: String,
+    },
+    CancelUnsentHandoff {
+        comm_id: String,
+        reason: String,
+        uncertain: bool,
+    },
     RegisterDeadline {
         matter_id: String,
         title: String,
@@ -261,6 +293,7 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
+    Exports(Vec<CaseExport>),
     Timeline(Vec<Milestone>),
     Desk(Desk),
     Segments(Vec<Segment>),

@@ -1,6 +1,6 @@
 use super::{Error, Result, Store, Vault, knowledge, ledger, vault};
 use lw_kernel::{BatchItem, BlobStore, Hash, PdfOcrBackend, RedlinePlan, RedlineResult, sha256};
-use sqlx::Connection;
+use sqlx::{Connection, Row};
 use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
@@ -26,6 +26,27 @@ fn link(v: &Vault, h: Hash, suffix: &str) -> Result<String> {
     File::open(v.root.join("archive"))?.sync_all()?;
     Ok(name)
 }
+#[derive(PartialEq)]
+struct Original {
+    source_filename: String,
+    blob_hash: String,
+    available: bool,
+    matter: Option<String>,
+    revision: u32,
+}
+async fn original_doc(c: &mut sqlx::SqliteConnection, id: &str, now: i64) -> Result<Original> {
+    if let Some((name,hash,matter,revision))=sqlx::query_as::<_,(String,Vec<u8>,String,u32)>("SELECT filename,blob_hash,matter_id,version_no FROM case_files f JOIN legal_matters m ON f.matter_id=m.id WHERE file_id=? AND owner='self' AND state='open'").bind(id).fetch_optional(&mut *c).await?{
+ return Ok(Original{source_filename:name,blob_hash:hex::encode(hash),available:true,matter:Some(matter),revision})
+ }
+    let k = knowledge::load(c, id, now).await?;
+    Ok(Original {
+        source_filename: k.source_filename,
+        blob_hash: k.blob_hash,
+        available: k.available,
+        matter: None,
+        revision: k.meta.expected_revision,
+    })
+}
 impl Store {
     pub async fn find_docx_paragraphs(
         &self,
@@ -34,7 +55,7 @@ impl Store {
         now: i64,
     ) -> Result<Vec<lw_kernel::ParagraphHit>> {
         let original =
-            knowledge::load(&mut *self.readers.acquire().await?, &q.version_id, now).await?;
+            original_doc(&mut *self.readers.acquire().await?, &q.version_id, now).await?;
         if !original.available
             || !original
                 .source_filename
@@ -87,7 +108,7 @@ impl Store {
         let _lock = self.preservation.lock().await;
         v.inspect()?;
         let original =
-            knowledge::load(&mut *self.readers.acquire().await?, &plan.version_id, now).await?;
+            original_doc(&mut *self.readers.acquire().await?, &plan.version_id, now).await?;
         if !original.available
             || !original
                 .source_filename
@@ -101,8 +122,32 @@ impl Store {
             .try_into()
             .map_err(|_| Error::Invalid)?;
         let bytes = v.get(source).map_err(|_| Error::Invalid)?;
+        if original.matter.is_some() && original.matter != plan.matter_id {
+            return Err(Error::Conflict);
+        }
         let count = plan.edits.len() as u32;
         let out = tokio::task::spawn_blocking(move || {
+            let ast = lw_parser::parse("contract.docx", bytes.expose())?;
+            for (i, e) in plan.edits.iter().enumerate() {
+                let mut hits = ast.paragraphs.iter().filter(|p| {
+                    ast.active_text[p.locator.byte_start as usize..p.locator.byte_end as usize]
+                        .contains(&e.expected)
+                });
+                if hits.nth(1).is_some()
+                    && (!plan
+                        .confirmed
+                        .as_ref()
+                        .is_some_and(|a| a.contains(&(i as u32)))
+                        || !ast.paragraphs.iter().any(|p| {
+                            p.locator.paragraph_index == e.paragraph_index
+                                && ast.active_text
+                                    [p.locator.byte_start as usize..p.locator.byte_end as usize]
+                                    .contains(&e.expected)
+                        }))
+                {
+                    return Err(lw_parser::ParseError::Invalid);
+                }
+            }
             lw_parser::redline::export_docx_redline(bytes.expose(), &plan.edits)
         })
         .await
@@ -121,7 +166,7 @@ impl Store {
         let display_name = format!("{stem}-法务修订-{date}.docx");
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
-        if knowledge::load(&mut tx, &plan.version_id, now).await? != original {
+        if original_doc(&mut tx, &plan.version_id, now).await? != original {
             return Err(Error::Conflict);
         }
         for (hash, len) in [(doc, out.docx.len()), (table, out.markdown.len())] {
@@ -132,7 +177,10 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query("INSERT INTO redline_exports(version_id,doc_hash,table_hash,display_name,applied,skipped,created_at) VALUES(?,?,?,?,?,?,?)").bind(&plan.version_id).bind(doc.as_slice()).bind(table.as_slice()).bind(&display_name).bind(applied).bind(count-applied).bind(now).execute(&mut *tx).await?;
+        if let Some(m) = &plan.matter_id {
+            super::work::require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM legal_matters WHERE id=? AND owner='self' AND state='open')").bind(m).fetch_one(&mut *tx).await?)?;
+        }
+        let export_id=sqlx::query("INSERT INTO redline_exports(version_id,case_file_id,matter_id,doc_hash,table_hash,display_name,applied,skipped,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(original.matter.is_none().then_some(&plan.version_id)).bind(original.matter.is_some().then_some(&plan.version_id)).bind(&plan.matter_id).bind(doc.as_slice()).bind(table.as_slice()).bind(&display_name).bind(applied).bind(count-applied).bind(now).execute(&mut *tx).await?.last_insert_rowid().to_string();
         ledger::append(
             &mut tx,
             now,
@@ -146,6 +194,7 @@ impl Store {
         let markdown = link(v, table, "md")?;
         let docx = link(v, doc, "docx")?;
         Ok(RedlineResult {
+            export_id,
             display_name,
             docx,
             markdown,
@@ -260,4 +309,95 @@ fn import_child(dir: &File, v: &Vault, name: &str) -> Result<Hash> {
         return Err(Error::Input);
     }
     v.put(&b).map_err(|_| Error::Invalid)
+}
+
+pub(super) fn independent_copy(v: &Vault, raw: &str, h: Hash, ext: &str) -> Result<()> {
+    use std::io::Write;
+    let p = std::path::Path::new(raw);
+    let name = p.file_name().and_then(|s| s.to_str()).ok_or(Error::Input)?;
+    if !p.is_absolute() || !safe(name) || !name.to_ascii_lowercase().ends_with(ext) {
+        return Err(Error::Input);
+    }
+    let dir = p.parent().ok_or(Error::Input)?.canonicalize()?;
+    if dir.starts_with(v.root.canonicalize()?) {
+        return Err(Error::Denied);
+    }
+    let dest = dir.join(name);
+    let data = v.get(h).map_err(|_| Error::Invalid)?;
+    if sha256(data.expose()) != h {
+        return Err(Error::Invalid);
+    }
+    let mut out = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&dest)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                Error::Conflict
+            } else {
+                e.into()
+            }
+        })?;
+    out.write_all(data.expose())?;
+    out.sync_all()?;
+    if vault::hash_file(&dest)? != h || out.metadata()?.nlink() != 1 {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+impl Store {
+    pub async fn case_exports(&self, id: &str) -> Result<lw_kernel::Report> {
+        let mut items = vec![];
+        for r in sqlx::query(
+            "SELECT * FROM redline_exports WHERE matter_id=? ORDER BY id DESC LIMIT 500",
+        )
+        .bind(id)
+        .fetch_all(&self.readers)
+        .await?
+        {
+            items.push(lw_kernel::CaseExport {
+                export_id: r.get::<i64, _>("id").to_string(),
+                name: r.try_get("display_name")?,
+                hash: hex::encode(r.get::<Vec<u8>, _>("doc_hash")),
+                case_file_id: r.try_get("case_file_id")?,
+                saved: r.get::<Option<Vec<u8>>, _>("saved_hash").is_some(),
+                skipped: r.try_get("skipped")?,
+                applied: r.try_get("applied")?,
+            });
+        }
+        Ok(lw_kernel::Report::Exports(items))
+    }
+    pub async fn save_delivery_copy(
+        &self,
+        v: &Vault,
+        id: &str,
+        path: &str,
+        now: i64,
+    ) -> Result<String> {
+        let h: Vec<u8> = sqlx::query_scalar("SELECT doc_hash FROM redline_exports WHERE id=?")
+            .bind(id)
+            .fetch_one(&self.readers)
+            .await?;
+        let hash: Hash = h.try_into().map_err(|_| Error::Invalid)?;
+        independent_copy(v, path, hash, ".docx")?;
+        let mut w = self.writer.lock().await;
+        let mut t = w.begin().await?;
+        sqlx::query("UPDATE redline_exports SET saved_hash=? WHERE id=? AND doc_hash=?")
+            .bind(hash.as_slice())
+            .bind(id)
+            .bind(hash.as_slice())
+            .execute(&mut *t)
+            .await?;
+        ledger::append(
+            &mut t,
+            now,
+            "redline.saved",
+            sha256(&serde_json::to_vec(&(id, hash))?),
+        )
+        .await?;
+        t.commit().await?;
+        Ok(hex::encode(hash))
+    }
 }

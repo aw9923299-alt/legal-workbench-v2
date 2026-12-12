@@ -144,10 +144,49 @@ async fn build(
     .fetch_optional(&mut *c)
     .await?
     .ok_or(Error::Conflict)?;
-    let l = letter(c, &d.target, Some(&d.matter), now).await?;
-    require(!l.target.name.trim().is_empty() && !l.target.conversation.trim().is_empty())?;
-    unchanged(c, &d.target).await?;
-    let src = access::resolve(c, &d.target, Some(&d.matter)).await?;
+    let (recipient, src) = if let Some(local) = &d.local {
+        require(
+            matches!(
+                local.channel.as_str(),
+                "wechat" | "email" | "offline_handoff"
+            ) && !local.name.trim().is_empty()
+                && local.name.len() <= 256
+                && local.description.len() <= 1024
+                && d.target.scope == "local"
+                && d.target.message == local.channel
+                && d.target.revision == 1,
+        )?;
+        let target = Recipient {
+            name: local.name.clone(),
+            kind: local.channel.clone(),
+            target_type: "manual".into(),
+            tail: local.channel.clone(),
+            source: d.target.clone(),
+            conversation: local.description.clone(),
+        };
+        (
+            target,
+            access::Source {
+                identity: vec![0; 16],
+                body: String::new(),
+                generation: 1,
+                fence: 0,
+                scope_fence: 0,
+                materials: vec![],
+            },
+        )
+    } else {
+        let l = letter(c, &d.target, Some(&d.matter), now).await?;
+        require(!l.target.name.trim().is_empty() && !l.target.conversation.trim().is_empty())?;
+        unchanged(c, &d.target).await?;
+        (
+            l.target,
+            access::resolve(c, &d.target, Some(&d.matter)).await?,
+        )
+    };
+    if let Some(copy) = &d.copy {
+        require(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM redline_exports WHERE matter_id=? AND id=? AND doc_hash=saved_hash AND lower(hex(doc_hash))=? AND applied>0)").bind(&d.matter).bind(&copy.export_id).bind(&copy.hash).fetch_one(&mut *c).await?)?;
+    }
     let (mut pins, parent_hash, source_body) = if let Some(parent) = &d.parent {
         let p = card(c, parent).await?;
         require(
@@ -162,7 +201,7 @@ async fn build(
     };
     let content_hash = sha256(&serde_json::to_vec(&(
         d,
-        &l.target,
+        &recipient,
         src.scope_fence,
         parent_hash,
     ))?);
@@ -192,12 +231,24 @@ async fn build(
         ev.prompt = parent.prompt;
         ev.schema = parent.schema;
     }
-    ev.messages.push(MessageRevision {
-        id: text(&d.target.message)?,
-        revision: d.target.revision.into(),
-        hash: sha256(src.body.as_bytes()),
-    });
-    let target = DispatchTarget::ReplyToMessage(text(&d.target.message)?);
+    if let Some(copy) = &d.copy {
+        ev.attachment_hashes.push(
+            hex::decode(&copy.hash)
+                .map_err(|_| Error::Invalid)?
+                .try_into()
+                .map_err(|_| Error::Invalid)?,
+        );
+    }
+    let target = if d.local.is_some() {
+        DispatchTarget::Manual(text(&serde_json::to_string(&recipient)?)?)
+    } else {
+        ev.messages.push(MessageRevision {
+            id: text(&d.target.message)?,
+            revision: d.target.revision.into(),
+            hash: sha256(src.body.as_bytes()),
+        });
+        DispatchTarget::ReplyToMessage(text(&d.target.message)?)
+    };
     let raw = text(&d.body)?;
     let draft = if let Some(source_body) = source_body {
         let opinion = InternalOpinion {
@@ -212,7 +263,10 @@ async fn build(
             raw,
         )
     };
-    Ok((l.target, draft, src.identity))
+    Ok((recipient, draft, src.identity))
+}
+async fn linked(c: &mut Db, id: &str) -> Result<Option<DeliveryCopy>> {
+    Ok(sqlx::query("SELECT redline_export_id,lower(hex(copy_hash)) h FROM delivery_links WHERE review_package_id=? AND redline_export_id IS NOT NULL").bind(id).fetch_optional(c).await?.map(|r|DeliveryCopy{export_id:r.get::<i64,_>(0).to_string(),hash:r.get("h")}))
 }
 async fn current(
     c: &mut Db,
@@ -223,11 +277,17 @@ async fn current(
 ) -> Result<ExternalDraft> {
     let target = p.target.as_ref().ok_or(Error::Input)?;
     require(!p.internal)?;
-    if check_spot {
+    if check_spot && target.target_type == "reply" {
         checked(c, &target.source, now).await?
     }
     let r=sqlx::query("SELECT p.*,e.created_at,e.frozen_json FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash WHERE p.id=?").bind(&p.id).fetch_one(&mut *c).await?;
     let d = Draft {
+        local: (target.target_type == "manual").then(|| ManualTarget {
+            channel: target.kind.clone(),
+            name: target.name.clone(),
+            description: target.conversation.clone(),
+        }),
+        copy: linked(c, &p.id).await?,
         target: target.source.clone(),
         matter: p.matter.clone(),
         parent: p.derived.clone(),
@@ -289,6 +349,9 @@ impl Store {
             version = old.version + 1;
         }
         let (target, draft, account) = build(&mut t, d, version, now, now).await?;
+        if d.local.is_some() {
+            sqlx::query("INSERT OR IGNORE INTO identities(identity_id,tenant_key,open_id,auth_generation,revocation_fence,state,identity_kind) VALUES(zeroblob(16),'local','self',1,0,'revoked','local_placeholder')").execute(&mut *t).await?;
+        }
         let json = serde_json::to_string(&target)?;
         let h = blob(&mut t, v, &d.body, now).await?;
         let hash = draft.manifest().digest();
@@ -311,6 +374,23 @@ impl Store {
         .execute(&mut *t)
         .await?;
         sqlx::query("INSERT INTO review_packages(id,artifact_id,manifest_hash,version,purpose,target_hash,target_json,derived_from_package_id,supersedes_package_id) VALUES(?1,?1,?2,?3,'external',lw_sha256(?4),?4,?5,?6)").bind(&id).bind(hash.as_slice()).bind(version).bind(json).bind(&d.parent).bind(&d.previous).execute(&mut *t).await?;
+        let local = d.local.as_ref();
+        sqlx::query("INSERT INTO delivery_links VALUES(?,?,?,?,?,?,?)")
+            .bind(&id)
+            .bind(&d.matter)
+            .bind(d.copy.as_ref().map(|r| &r.export_id))
+            .bind(
+                d.copy
+                    .as_ref()
+                    .map(|r| hex::decode(&r.hash))
+                    .transpose()
+                    .map_err(|_| Error::Invalid)?,
+            )
+            .bind(local.map(|l| &l.channel))
+            .bind(local.map(|l| &l.name))
+            .bind(local.map(|l| &l.description))
+            .execute(&mut *t)
+            .await?;
         ledger::append(&mut t, now, "draft.external", hash).await?;
         t.commit().await?;
         Ok(id)
@@ -318,7 +398,7 @@ impl Store {
     pub async fn packet(&self, v: &Vault, id: &str, now: i64) -> Result<Packet> {
         let mut t = self.readers.begin().await?;
         let p = card(&mut t, id).await?;
-        let r=sqlx::query("SELECT d.body_hash,r.final_hash,r.actor,r.decided_at,coalesce(r.diff_summary,r.reason,'') reason,coalesce(c.reconciliation_note,c.receipt,'') note FROM review_packages p JOIN draft_artifacts d ON d.id=p.artifact_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE p.id=?").bind(id).fetch_one(&mut *t).await?;
+        let r=sqlx::query("SELECT EXISTS(SELECT 1 FROM review_packages x WHERE x.supersedes_package_id=p.id) successor,c.auth_method,c.dispatched_at,c.archived_at IS NOT NULL archived,d.body_hash,r.final_hash,r.actor,r.decided_at,coalesce(r.diff_summary,r.reason,'') reason,coalesce(c.reconciliation_note,c.receipt,'') note FROM review_packages p JOIN draft_artifacts d ON d.id=p.artifact_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE p.id=?").bind(id).fetch_one(&mut *t).await?;
         let hash: &[u8] = r.try_get("body_hash")?;
         let original = body(v, hash)?;
         let final_text = body(
@@ -330,7 +410,10 @@ impl Store {
         } else {
             current(&mut t, &p, &original, now, false).await.is_ok()
         };
-        let old = if let Some(target) = &p.target {
+        let copy = linked(&mut t, id).await?;
+        let old = if let Some(target) = &p.target
+            && target.target_type == "reply"
+        {
             letter(&mut t, &target.source, None, now)
                 .await
                 .is_ok_and(|l| l.old)
@@ -351,6 +434,13 @@ impl Store {
             None
         };
         Ok(Packet {
+            successor: r.try_get("successor")?,
+            copy,
+            archive: r.try_get("archived")?,
+            auth_method: r.try_get("auth_method")?,
+            dispatched_at: r
+                .try_get::<Option<i64>, _>("dispatched_at")?
+                .map(|n| n.to_string()),
             card: p,
             original,
             body: final_text,
@@ -460,6 +550,21 @@ impl Store {
         let mut t = w.begin().await?;
         let p = card(&mut t, id).await?;
         require(!p.internal && p.comm.is_none())?;
+        if api {
+            require(
+                p.target.as_ref().is_some_and(|r| r.target_type == "reply")
+                    && linked(&mut t, id).await?.is_none(),
+            )?;
+        }
+        if let Some(copy) = linked(&mut t, id).await? {
+            let h: Hash = hex::decode(copy.hash)
+                .map_err(|_| Error::Invalid)?
+                .try_into()
+                .map_err(|_| Error::Invalid)?;
+            if sha256(v.get(h).map_err(|_| Error::Invalid)?.expose()) != h {
+                return Err(Error::Invalid);
+            }
+        }
         let r=sqlx::query("SELECT d.body_hash,r.final_hash,r.diff_summary,r.approval_hash FROM draft_artifacts d JOIN review_records r ON r.package_id=? WHERE d.id=?").bind(id).bind(&p.artifact).fetch_optional(&mut *t).await?.ok_or(Error::Conflict)?;
         let original = body(v, r.try_get("body_hash")?)?;
         let final_text = body(v, r.try_get("final_hash")?)?;
@@ -478,6 +583,12 @@ impl Store {
             .map_err(|_| Error::Denied)?;
         let comm = uid(&mut t).await?;
         sqlx::query("INSERT INTO communications(id,review_id,package_id,purpose,approval_hash,final_hash,target_hash,state,delivery_mode,auth_method,dispatched_at) SELECT ?,r.id,p.id,p.purpose,r.approval_hash,r.final_hash,p.target_hash,?,?,?,? FROM review_packages p JOIN review_records r ON r.package_id=p.id WHERE p.id=?").bind(&comm).bind(if api{"sending"}else{"queued"}).bind(if api{"feishu_api"}else{"manual_handoff"}).bind(method).bind(now).bind(id).execute(&mut *t).await?;
+        sqlx::query("INSERT INTO handoff_events(comm_id,kind,at_ms) VALUES(?,?,?)")
+            .bind(&comm)
+            .bind(if api { "sending" } else { "queued" })
+            .bind(now)
+            .execute(&mut *t)
+            .await?;
         ledger::append(&mut t, now, "delivery.authorized", dispatch.digest()).await?;
         t.commit().await?;
         Ok(Dispatch {
@@ -529,11 +640,44 @@ impl Store {
             "unknown"
         };
         require(sqlx::query("UPDATE communications SET state=?,receipt=?,reconciled_at=? WHERE id=? AND state='sending' AND delivery_mode='feishu_api'").bind(state).bind(receipt).bind(now).bind(id).execute(&mut *t).await?.rows_affected()==1)?;
+        sqlx::query("INSERT INTO handoff_events(comm_id,kind,note,at_ms) SELECT id,state,receipt,? FROM communications WHERE id=?").bind(now).bind(id).execute(&mut *t).await?;
         ledger::append(
             &mut t,
             now,
             &format!("delivery.{state}"),
             sha256(&serde_json::to_vec(&(id, receipt))?),
+        )
+        .await?;
+        t.commit().await?;
+        Ok(())
+    }
+    pub async fn cancel_handoff(
+        &self,
+        id: &str,
+        reason: &str,
+        uncertain: bool,
+        now: i64,
+    ) -> Result<()> {
+        text(reason)?;
+        if reason.len() > 2048 {
+            return Err(Error::Input);
+        }
+        let mut w = self.writer.lock().await;
+        let mut t = w.begin().await?;
+        let state = if uncertain { "unknown" } else { "not_sent" };
+        require(sqlx::query("UPDATE communications SET state=?,reconciliation_note=?,reconciled_at=? WHERE id=? AND state='queued' AND delivery_mode='manual_handoff'").bind(state).bind(reason).bind(now).bind(id).execute(&mut *t).await?.rows_affected()==1)?;
+        sqlx::query("INSERT INTO handoff_events(comm_id,kind,note,at_ms) VALUES(?,?,?,?)")
+            .bind(id)
+            .bind(state)
+            .bind(reason)
+            .bind(now)
+            .execute(&mut *t)
+            .await?;
+        ledger::append(
+            &mut t,
+            now,
+            "delivery.exception",
+            sha256(&serde_json::to_vec(&(id, state, reason))?),
         )
         .await?;
         t.commit().await?;
@@ -570,7 +714,8 @@ impl Store {
         let mut w = self.writer.lock().await;
         let mut t = w.begin().await?;
         let state = if accepted { "accepted" } else { "not_sent" };
-        require(sqlx::query("UPDATE communications SET state=?1,receipt=?2,reconciliation_note=?2,dispatched_at=coalesce(?3,dispatched_at),reconciled_at=?4 WHERE id=?5 AND ((?3 IS NULL AND state='unknown') OR (?3 IS NOT NULL AND state='queued' AND delivery_mode='manual_handoff' AND dispatched_at<=?3))").bind(state).bind(note).bind(at).bind(now).bind(id).execute(&mut *t).await?.rows_affected()==1)?;
+        require(sqlx::query("UPDATE communications SET state=?1,receipt=?2,reconciliation_note=?2,dispatched_at=coalesce(?3,dispatched_at),reconciled_at=?4 WHERE id=?5 AND ((?3 IS NULL AND state='unknown') OR (?3 IS NOT NULL AND state='queued' AND delivery_mode='manual_handoff' AND dispatched_at<=?3 AND NOT EXISTS(SELECT 1 FROM handoff_events WHERE comm_id=?5 AND kind='source_changed')))").bind(state).bind(note).bind(at).bind(now).bind(id).execute(&mut *t).await?.rows_affected()==1)?;
+        sqlx::query("INSERT INTO handoff_events(comm_id,kind,note,at_ms) SELECT id,state,receipt,? FROM communications WHERE id=?").bind(now).bind(id).execute(&mut *t).await?;
         ledger::append(
             &mut t,
             now,
@@ -582,7 +727,7 @@ impl Store {
         Ok(())
     }
     pub async fn publish_deliveries(&self, v: &Vault) -> Result<()> {
-        let rows=sqlx::query("SELECT c.*,r.actor,r.decided_at,p.target_json,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NULL AND c.reconciled_at IS NOT NULL").fetch_all(&self.readers).await?;
+        let rows=sqlx::query("SELECT c.*,r.actor,r.decided_at,p.target_json,coalesce((SELECT lower(hex(copy_hash)) FROM delivery_links WHERE review_package_id=p.id),'') copy_hash,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NULL AND c.reconciled_at IS NOT NULL").fetch_all(&self.readers).await?;
         for r in rows {
             let md = delivery_markdown(v, &r)?;
             let s = |k: &str| r.get::<String, _>(k);
@@ -611,10 +756,15 @@ fn delivery_markdown(v: &Vault, r: &sqlx::sqlite::SqliteRow) -> Result<String> {
         s("receipt")
     );
 
-    Ok(md)
+    let copy = s("copy_hash");
+    if copy.is_empty() {
+        Ok(md)
+    } else {
+        Ok(format!("{md}\n交付副本 SHA-256 · {copy}\n"))
+    }
 }
 pub(super) async fn verify_delivery_archives(c: &mut Db, v: &Vault) -> Result<()> {
-    let rows=sqlx::query("SELECT c.*,r.actor,r.decided_at,p.target_json,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NOT NULL AND c.reconciled_at IS NOT NULL").fetch_all(c).await?;
+    let rows=sqlx::query("SELECT c.*,r.actor,r.decided_at,p.target_json,coalesce((SELECT lower(hex(copy_hash)) FROM delivery_links WHERE review_package_id=p.id),'') copy_hash,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NOT NULL AND c.reconciled_at IS NOT NULL").fetch_all(c).await?;
 
     for r in rows {
         let h = sha256(delivery_markdown(v, &r)?.as_bytes());

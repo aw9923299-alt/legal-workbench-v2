@@ -124,6 +124,19 @@ impl Engine {
             | Work::ResolveDeadline { .. }
             | Work::SnoozeDeadline { .. }
             | Work::CaseDisposition { .. } => db.lifecycle(&arg, now).await,
+            Work::ListCaseExports(id) => db.case_exports(&id).await,
+            Work::SaveDeliveryCopy { export_id, path } => db
+                .save_delivery_copy(v, &export_id, &path, now)
+                .await
+                .map(Report::Id),
+            Work::CancelUnsentHandoff {
+                comm_id,
+                reason,
+                uncertain,
+            } => db
+                .cancel_handoff(&comm_id, &reason, uncertain, now)
+                .await
+                .map(|_| Report::Done),
             Work::Desk => db.desk(enabled).await.map(Report::Desk),
             Work::Case(id) => db.dossier(&id, now).await.map(Report::Case),
             Work::Inbox { filter, cursor } => db.inbox(&filter, &cursor, now).await,
@@ -182,6 +195,7 @@ impl Engine {
                         .map_err(map_storage)?
                         .card
                         .target
+                    && target.target_type == "reply"
                 {
                     let report = self.check_one(&target.source, false).await?;
                     if !matches!(report, Report::Done) {
@@ -203,7 +217,7 @@ impl Engine {
                 }
                 let target = p.card.target.ok_or(Fault::Input)?;
                 let client = if api {
-                    if !enabled {
+                    if !enabled || target.target_type != "reply" || p.copy.is_some() {
                         return Err(Fault::Input);
                     }
                     let (_, account) = db.source(&target.source, now).await.map_err(map_storage)?;
@@ -243,9 +257,11 @@ impl Engine {
                         });
                     }
                 };
-                let report = self.check_one(&target.source, false).await?;
-                if !matches!(report, Report::Done) {
-                    return Ok(report);
+                if target.target_type == "reply" {
+                    let report = self.check_one(&target.source, false).await?;
+                    if !matches!(report, Report::Done) {
+                        return Ok(report);
+                    }
                 }
                 let delivery = db
                     .enqueue_delivery(v, &id, api, receipt, clock.unix_ms())
@@ -388,6 +404,8 @@ mod tests {
         };
         let Report::Id(id) = engine
             .work(Work::Draft(Draft {
+                local: None,
+                copy: None,
                 matter,
                 target: source,
                 body: "待交付".into(),

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
 import {CalendarOutlined,InboxOutlined,FolderOpenOutlined,AuditOutlined,ReadOutlined,SettingOutlined,MenuOutlined,RightOutlined,ReloadOutlined} from '@ant-design/icons'
 import {commands,type Fault as ApiFault,type Desk_Serialize as Desk,type Work_Deserialize as Work,type Letter_Serialize as Letter,type Packet_Serialize as Packet,type Card_Serialize as Card,type Proposal,type Case_Serialize as Case,type Dossier_Serialize as Dossier,type PageImage,type Excerpt_Serialize as Excerpt,type SourceRef,type Changes} from './bindings'
-import type {FilePick} from './bindings'
+import type {ManualTarget,DeliveryCopy,CaseExport_Serialize as CaseExport,FilePick} from './bindings'
 import {Files,CaseEditor,caseLabel} from './Cases'
 import {Preservation,Redline} from './Preservation'
 import {Personal,Deadlines} from './Local'
@@ -16,7 +16,21 @@ const states=new Map([['unknown','待核实'],['accepted','已交付'],['queued'
 const empty={progress:'',next:''}
 const same=(a:SourceRef,b:SourceRef)=>a.scope===b.scope&&a.message===b.message&&a.revision===b.revision
 import {fmt,shanghai,Lifecycle,ActionTools} from './Lifecycle'
-const targetName=(t:Letter['target'])=>t.name+' · '+(t.kind==='p2p'?'单聊':'群聊')+' · 尾号 '+t.tail
+const channels=new Map([['wechat','微信'],['email','邮件'],['offline_handoff','线下交付']])
+function Diff({before,after}:{before:string,after:string}){
+ const a=before.split('\n'),b=after.split('\n'),out:ReactNode[]=[]
+ const bounded=a.length*b.length<=250000
+ const l=bounded?Array.from({length:a.length+1},()=>new Uint32Array(b.length+1)):[]
+ if(bounded)for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)l[i][j]=a[i]===b[j]?l[i+1][j+1]+1:Math.max(l[i+1][j],l[i][j+1])
+ let i=0,j=0
+ while(i<a.length||j<b.length){
+  if(a[i]===b[j]){out.push(<div key={out.length}>{a[i++]}</div>);j++}
+  else if(i<a.length&&(j===b.length||!bounded||l[i+1][j]>=l[i][j+1]))out.push(<del style={{display:"block",background:"#ffebe9"}} key={out.length}>− {a[i++]}</del>)
+  else out.push(<ins style={{display:"block",background:"#dcfce7"}} key={out.length}>+ {b[j++]}</ins>)
+ }
+ return <div className="hit"><b>原稿（−）与定稿（+）</b>{out}</div>
+}
+const targetName=(t:Letter['target'])=>t.target_type==='manual'?[channels.get(t.kind),t.name,t.conversation].filter(Boolean).join(' · '):t.name+' · '+(t.kind==='p2p'?'单聊':'群聊')+' · 尾号 '+t.tail
 const bucket=(c:Card)=>c.state==='unknown'?3:c.state==='accepted'?4:c.state==='not_sent'||['needs_information','rejected'].includes(c.decision)?2:c.internal?0:1
 async function work(w:Work){
  const r=await commands.work(w)
@@ -39,6 +53,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  const [current,pick]=useState(''),[data,setData]=useState<Dossier>(),[selected,setSelected]=useState<SourceRef[]>([])
  const [proposal,setProposal]=useState<Proposal>(),[changes,modify]=useState(empty),[conflict,setConflict]=useState(false)
  const [ packet,setPacket]=useState<Packet>(),[tab,setTab]=useState(0),[deep,setDeep]=useState('')
+ const [local,manual]=useState<ManualTarget>(),[exports,exportList]=useState<CaseExport[]>([]),[copy,bindCopy]=useState<DeliveryCopy>()
  const [composing,compose]=useState(false),[parent,setParent]=useState<string>(),[previous,setPrevious]=useState<string>(),[recipient,target]=useState<Letter['target']>(),[reply,setReply]=useState('')
 
  const [linkTitle,linkTo]=useState('')
@@ -75,7 +90,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   setData(d);return d
  }
  function cancel(){
-  target(undefined);setParent(undefined);setPrevious(undefined);setReply('');compose(false);fail('')
+  manual(undefined);bindCopy(undefined);exportList([]);target(undefined);setParent(undefined);setPrevious(undefined);setReply('');compose(false);fail('')
  }
  function closePacket(){
   setPacket(undefined);write('');edit(false);note('');check(false);hits(undefined);setSentAt('');fail('')
@@ -138,6 +153,10 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   void act(async()=>{
    const m=from?.card.matter||current
    cancel();pick(m);await dossier(m)
+   const result=await work({list_case_exports:m})
+   exportList(result?.exports?.filter(f=>f.saved&&f.applied>0)||[])
+   const previousTarget=from?.card.target
+   if(previousTarget?.target_type==='manual')manual({channel:previousTarget.kind,name:previousTarget.name,description:previousTarget.conversation})
    if(from){
     setParent(from.card.internal?from.card.id:from.card.derived??undefined)
     if(!from.card.internal)setPrevious(from.card.id)
@@ -147,8 +166,9 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   })
  }
  async function save(){
-  if(!recipient)return
-  const r=await work({draft:{target:recipient.source,matter:current,body:reply,parent,previous}})
+  const source=local?{scope:'local',message:local.channel,revision:1}:recipient?.source
+  if(!source)return
+  const r=await work({draft:{target:source,local,copy,matter:current,body:reply,parent,previous}})
   cancel();await refresh();if(r.id)await show(r.id)
  }
  function actionCall(op:string,item:string,value=''){
@@ -230,7 +250,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  const navigation=<nav><strong>法务工作台</strong>{entries.map((item,i)=>{const Icon=icons[i];return <button key={item} aria-current={i===nav?'page':undefined} onClick={()=>go(i)}><Icon/>{item}</button>})}<button onClick={()=>{setMenu(false);setSettings(true)}}><SettingOutlined/>设置与诊断</button></nav>
  return <div className="shell"><aside>{navigation}</aside>
  <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1>{(nav===0||nav===2)&&<CaseEditor done={saved}/>}<span className="time">{new Date().toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'})}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>go(nav)}/></header>
- {errorView}{(nav===2||nav===3)&&<div className="export-action"><Redline key={nav} act={act} busy={locked} errors={errorView}/></div>}{areas[nav]}</main>
+ {errorView}{(nav===2||nav===3)&&<div className="export-action"><Redline key={nav+current} matter={active?.id} files={data?.files} act={act} busy={locked} errors={errorView}/></div>}{areas[nav]}</main>
  <Drawer title="导航" width={260} placement="left" open={menu} destroyOnHidden onClose={()=>setMenu(false)}>{navigation}</Drawer>
  <Drawer title="设置与诊断" width={680} destroyOnHidden open={settings} onClose={()=>{setSettings(false);void act(async()=>{await refresh();if(nav<2)await inbox(filter);if(current)await dossier(current)})}}>
  {errorView}{status}{settings&&<Preservation act={act} busy={locked}/>}<h2>材料与运行方式</h2><p>{live?'已启用外部 Codex，逐次预览后发送':'离线回放，不向外部发送材料'} · {desk.api?'飞书接口需另验发信权限':'飞书接口发送已关闭'}</p>
@@ -251,22 +271,27 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <Fields value={changes} onChange={modify}/><span className="time">清空某一项可只采纳另一项。</span>
  <div className="bar"><Button type="primary" disabled={locked||conflict||activeProposal?.version!==proposal.base} onClick={()=>mutateProposal('approve')}>确认变更</Button><Button onClick={()=>mutateProposal('reject')}>驳回建议</Button></div></div>}
  </Modal>
- <Modal title={parent?'转为外发稿':'起草外发稿'} open={composing} destroyOnHidden onCancel={cancel} okText="提交复核" cancelText="取消" okButtonProps={{disabled:!recipient||!reply.trim()||locked}} onOk={()=>act(save)}>
+ <Modal title={parent?'转为外发稿':'起草外发稿'} open={composing} destroyOnHidden onCancel={cancel} okText="提交复核" cancelText="取消" okButtonProps={{disabled:(local?!local.name.trim():!recipient)||!reply.trim()||locked}} onOk={()=>act(save)}>
  <div className="fields">{errorView}<b>{active?.title}</b>
- <Select aria-label="唯一收件目标" placeholder="选择唯一收件目标" value={recipient?JSON.stringify(recipient.source):undefined} options={data?.letters.map(l=>({value:JSON.stringify(l.message.source),label:targetName(l.target)+' · '+l.message.body.slice(0,30)}))} onChange={id=>target(data?.letters.find(l=>JSON.stringify(l.message.source)===id)?.target)}/>
+ <Select aria-label="交付渠道" value={local?.channel||'feishu'} options={[{value:"feishu",label:"飞书原消息"},...Array.from(channels,([value,label])=>({value,label}))]} onChange={channel=>{target(undefined);manual(channel==='feishu'?undefined:{channel,name:'',description:''})}}/>
+ {local?<><Input aria-label="收件人名称" placeholder="收件人名称（必填）" value={local.name} onChange={e=>manual({...local,name:e.target.value})}/><Input placeholder="地址、群名或交付说明" value={local.description} onChange={e=>manual({...local,description:e.target.value})}/><small>仅人工交付，不会向该渠道自动发送。</small></>:
+ <Select aria-label="唯一收件目标" placeholder="选择唯一收件目标" value={recipient?JSON.stringify(recipient.source):undefined} options={data?.letters.map(l=>({value:JSON.stringify(l.message.source),label:targetName(l.target)+' · '+l.message.body.slice(0,30)}))} onChange={id=>target(data?.letters.find(l=>JSON.stringify(l.message.source)===id)?.target)}/>}
+ {exports.length>0&&<Select allowClear aria-label="绑定红线副本" placeholder="绑定已核验的红线副本（仅手动交付）" value={copy?.export_id} options={exports.map(f=>({value:f.export_id,label:f.name+' · '+f.hash.slice(0,10)+' · 跳过 '+f.skipped+' 处'}))} onChange={id=>{const f=exports.find(x=>x.export_id===id);bindCopy(f?{export_id:id,hash:f.hash}:undefined)}}/>}
  {recipient&&<strong>{targetName(recipient)}</strong>}{parent&&<p>继承原意见的引用和缺失材料，请逐项核对后另行批准。</p>}
  <Input.TextArea aria-label="外发正文" rows={6} placeholder="仅填入准备对外发送的正文" value={reply} onChange={e=>setReply(e.target.value)}/></div>
  </Modal>
  <Drawer width={690} title={p?.internal?'内部意见复核':'外发稿复核与交付'} open={!!packet} onClose={closePacket} destroyOnHidden>
  {packet&&p&&<div className="fields">
  {errorView}<div><Tag color="blue">{states.get(p.state||p.decision)||'待复核'}</Tag>{p.title} · 第 {p.version} 版 <code>{p.id}</code></div>
- {p.target&&<div className="recipient"><b>{targetName(p.target)}</b><div>回复原消息 · {p.target.source.message} · 修订 {p.target.source.revision} · {packet.valid?'核验一致':'请重新核对'}</div></div>}
- {!packet.valid&&<Alert type="error" message="原文、权限、事项或依据已变化，已阻止交付。"/>}
+ {p.target&&<div className="recipient"><b>{targetName(p.target)}</b><div>{p.target.target_type==='manual'?'人工交付':'回复原消息 · '+p.target.source.message+' · 修订 '+p.target.source.revision} · {packet.valid?'核验一致':'请重新核对'}</div></div>}
+ {packet.copy&&<p>交付副本 SHA-256 · <code>{packet.copy.hash}</code>　请核对发送文件与留存的版本一致。</p>}
+ {p.comm&&<small>交付记录 · {p.mode==='manual_handoff'?'人工交付':'飞书 API'} · {packet.dispatched_at?fmt(packet.dispatched_at):'时间未记载'} · {packet.auth_method||'认证方式未知'} · {packet.archive?'已归档':'未归档'}　{packet.note}</small>}
+ {!packet.valid&&<Alert type="error" message="来源内稿、原文、权限、事项或依据已变化，请重新派生并复核。"/>}
  {packet.old&&!p.comm&&<Checkbox checked={checked} onChange={e=>{if(!e.target.checked){check(false);return}void act(async()=>{if(p.target)check(await spot(p.target.source))})}}>已人工核对原消息现状（联网时同时点查）</Checkbox>}
  {!packet.source&&!p.internal&&<small>人工起草 · 未关联正式依据及缺失材料</small>}
  {packet.source&&<div><b>引用效力</b>　{packet.source.citations.every(c=>c.current)?'现行有效':'存在失效依据'}<br/><b>缺失材料</b>　{packet.source.opinion.missing_information.join('、')||'无'}</div>}
- {p.decision==='edited'&&<details open><summary>修改差异 · {packet.reason}</summary><div className="hit">{packet.original}</div></details>}
- {editing?<><div className="hit">{packet.original}</div><Input.TextArea rows={5} aria-label="修改定稿" value={body} onChange={e=>write(e.target.value)}/></>:(!p.internal||p.decision==='edited')&&<div className="hit">{packet.body}</div>}
+ {p.decision==='edited'&&<details open><summary>修改差异 · {packet.reason}</summary><Diff before={packet.original} after={packet.body}/></details>}
+ {editing?<><Diff before={packet.original} after={body}/><Input.TextArea rows={5} aria-label="修改定稿" value={body} onChange={e=>write(e.target.value)}/></>:(!p.internal||p.decision==='edited')&&<div className="hit">{packet.body}</div>}
  {p.decision&&<small>{packet.actor==='self'?'本人':packet.actor} · {fmt(packet.at)}　{packet.reason} {packet.note}</small>}
  {!p.decision&&<>
  <Input aria-label="决定说明" value={reason} placeholder={editing?'修改摘要（必填）':'补件或驳回原因'} onChange={e=>note(e.target.value)}/>
@@ -275,14 +300,15 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <Button onClick={()=>{edit(!editing);write(packet.original);note('')}}>{editing?'放弃修改':'修改正文'}</Button>
  <Button disabled={!reason.trim()||locked} onClick={()=>act(()=>decide('needs_information'))}>要求补件</Button><Button disabled={!reason.trim()||locked} onClick={()=>act(()=>decide('rejected'))}>驳回</Button></div></>}
  {p.internal&&bucket(p)!==2&&<Button disabled={!packet.valid} onClick={()=>startCompose(packet)}>转为外发稿</Button>}
- {!p.internal&&bucket(p)===2&&<Button onClick={()=>startCompose(packet)}>起草新版本</Button>}
- {!p.internal&&['edited','as_is'].includes(p.decision)&&!p.comm&&<div><p>需在本机通过触控 ID 或登录密码确认。</p><div className="bar"><Button type="primary" disabled={!packet.valid||locked} onClick={()=>act(()=>deliver(false))}>确认手动交付</Button>{desk.api&&<Button disabled={!packet.valid||locked} onClick={()=>act(()=>deliver(true))}>确认飞书发送</Button>}</div></div>}
+ {!p.internal&&!packet.successor&&bucket(p)===2&&<Button onClick={()=>startCompose(packet)}>起草新版本</Button>}
+ {!p.internal&&['edited','as_is'].includes(p.decision)&&!p.comm&&<div><p>需在本机通过触控 ID 或登录密码确认。</p><div className="bar"><Button type="primary" disabled={!packet.valid||locked} onClick={()=>act(()=>deliver(false))}>确认手动交付</Button>{desk.api&&p.target?.target_type==="reply"&&!packet.copy&&<Button disabled={!packet.valid||locked} onClick={()=>act(()=>deliver(true))}>确认飞书发送</Button>}</div></div>}
  {p.state==='queued'&&p.mode==='manual_handoff'&&<><Button disabled={!packet.valid} onClick={()=>navigator.clipboard.writeText(packet.body).catch(()=>fail('无法访问剪贴板，请手动复制。'))}>复制定稿</Button>
  <label>实际发送时间<Input type="datetime-local" step="1" value={sentAt} onChange={e=>setSentAt(e.target.value)}/></label>
  <Input aria-label="发送备注" placeholder="发送备注或回执" value={reason} onChange={e=>note(e.target.value)}/>
- <Button type="primary" disabled={locked||!reason.trim()} onClick={()=>act(async()=>{await work({confirm_manual_handoff:{comm_id:p.comm!,sent_at:sentAt?shanghai(sentAt):String(Date.now()),note:reason}});await refresh();await show(p.id)})}>确认已手动发送{sentAt?'':'（现在）'}</Button></>}
+ <div className="bar">{[false,true].map(uncertain=><Button key={String(uncertain)} disabled={locked||!reason.trim()} onClick={()=>act(async()=>{await work({cancel_unsent_handoff:{comm_id:p.comm!,reason,uncertain}});await refresh();await show(p.id)})}>{uncertain?'异常补记，转待核实':'确未发出，取消队列'}</Button>)}</div>
+ <Button type="primary" disabled={!packet.valid||locked||!reason.trim()} onClick={()=>act(async()=>{await work({confirm_manual_handoff:{comm_id:p.comm!,sent_at:sentAt?shanghai(sentAt):String(Date.now()),note:reason}});await refresh();await show(p.id)})}>确认已手动发送{sentAt?'':'（现在）'}</Button></>}
  {p.state==='unknown'&&<><Alert type="warning" message="交付结果不明，请核实后定性。禁止重发。"/>
- <Button onClick={()=>act(async()=>hits((await work({matches:p.comm!})).matches))}>查找本人同文消息</Button>{matches&&<p>{matches.join('、')||'未查到匹配，不能据此认定未送出'}</p>}
+ {p.mode==="feishu_api"&&<Button onClick={()=>act(async()=>hits((await work({matches:p.comm!})).matches))}>查找本人同文消息</Button>}{matches&&<p>{matches.join('、')||'未查到匹配，不能据此认定未送出'}</p>}
  <Input value={reason} placeholder="回执或核实原因" onChange={e=>note(e.target.value)}/><div className="bar">{[true,false].map(accepted=><Button key={String(accepted)} disabled={!reason.trim()||locked} onClick={()=>act(async()=>{await work({reconcile_unknown_communication:{comm_id:p.comm!,accepted,note:reason}});await refresh();await show(p.id)})}>{accepted?'确认已送达':'确认未送出'}</Button>)}</div></>}
  {packet.source&&<Product d={packet.source} open={chunk=>act(async()=>{const e=await commands.getCitationExcerpt(packet.source!.artifact_id,chunk);setPage(await pageFor(chunk));setExcerpt(e)})}/>}</div>}</Drawer>
  <EvidenceDrawer page={page} excerpt={excerpt} close={()=>{setPage(undefined);setExcerpt(undefined)}}/>

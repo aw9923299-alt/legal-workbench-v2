@@ -1,16 +1,16 @@
 import {useState, type ReactNode} from 'react'
-import {Alert, Button, Card, Drawer, Input, Select, Tag} from 'antd'
+import {Alert, Button, Modal, Card, Drawer, Input, Select, Tag} from 'antd'
 import {FileWordOutlined} from '@ant-design/icons'
 import {commands, type BackupRecord_Serialize, type DrillReport, type EditKind, type ParagraphHit,
-  type ProofReport, type RedlineEdit, type RedlineResult, type Version_Serialize} from './bindings'
+  type ProofReport, type CaseFile_Serialize as CaseFile, type CaseExport_Serialize as CaseExport, type RedlineEdit, type RedlineResult, type Version_Serialize} from './bindings'
 
 const labels:Record<EditKind,string>={ReplaceText:'替换原文',InsertAfter:'在原文后插入',DeleteText:'删除原文',AddCommentOnly:'仅加批注'}
-const blank=():RedlineEdit=>({paragraph_index:0,clause_path:'',kind:'ReplaceText',expected:'',replacement:'',author:'',utc:'',comment:''})
+const blank=():RedlineEdit=>({paragraph_index:-1,clause_path:'',kind:'ReplaceText',expected:'',replacement:'',author:'',utc:'',comment:''})
 const needsText=(e:RedlineEdit)=>e.kind==='ReplaceText'||e.kind==='InsertAfter'
-const valid=(e:RedlineEdit)=>e.expected.trim()&&(!needsText(e)||e.replacement.trim())&&
+const valid=(e:RedlineEdit)=>e.paragraph_index>=0&&e.expected.trim()&&(!needsText(e)||e.replacement.trim())&&
   (e.kind!=='ReplaceText'||e.expected!==e.replacement)&&(e.kind!=='AddCommentOnly'||e.comment.trim())
 
-export function Redline({act,busy,errors}:{act:(fn:()=>Promise<void>)=>Promise<void>,busy:boolean,errors:ReactNode}){
+export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?:CaseFile[],act:(fn:()=>Promise<void>)=>Promise<void>,busy:boolean,errors:ReactNode}){
  const [open,show]=useState(false)
  const [docs,setDocs]=useState<Version_Serialize[]>([])
  const [id,pick]=useState('')
@@ -18,12 +18,23 @@ export function Redline({act,busy,errors}:{act:(fn:()=>Promise<void>)=>Promise<v
  const [edits,set]=useState([blank()])
  const [hits,locate]=useState<{[index:number]:ParagraphHit[]}>({})
  const [result,report]=useState<RedlineResult>()
- const doc=docs.find(v=>v.meta.version_id===id)
+ const local=files.filter(f=>/\.docx$/i.test(f.filename))
+ const [history,historySet]=useState<CaseExport[]>([]),[saved,setSaved]=useState('')
+ async function exportsForCase(){
+   if(!matter)return
+   const r=await commands.work({list_case_exports:matter})
+   if(typeof r==='object'&&r.exports)historySet(r.exports)
+ }
+ function download(id:string,name:string){
+   return <div className="bar"><Button disabled={busy} onClick={()=>act(async()=>{const hash=await commands.saveDeliveryCopy(id,name);if(hash){setSaved(id);await exportsForCase()}})}>另存独立副本</Button>
+   {saved===id&&<Button onClick={()=>act(async()=>{await commands.revealCopy(id)})}>在 Finder 中显示</Button>}</div>
+ }
+ const doc=local.find(v=>v.file_id===id)||docs.find(v=>v.meta.version_id===id)
  function reset(){set([blank()]);locate({});report(undefined)}
  function start(){
-   reset();sign('');pick('');setDocs([]);show(true)
+   show(true)
    void act(async()=>{
-     const versions:Version_Serialize[]=[]
+     await exportsForCase();const versions:Version_Serialize[]=[]
      let cursor:string|null=null
      do {
        const page=await commands.listKnowledgeVersions({cursor,limit:25})
@@ -31,7 +42,7 @@ export function Redline({act,busy,errors}:{act:(fn:()=>Promise<void>)=>Promise<v
        cursor=page.next_cursor
      }while(cursor)
      setDocs(versions)
-     if(versions.length===1)pick(versions[0].meta.version_id)
+     if(!id){if(local.length===1)pick(local[0].file_id);else if(!local.length&&versions.length===1)pick(versions[0].meta.version_id)}
    })
  }
  function change(i:number,fields:Partial<RedlineEdit>){
@@ -41,39 +52,41 @@ export function Redline({act,busy,errors}:{act:(fn:()=>Promise<void>)=>Promise<v
  async function lookup(i:number){
    const found=await commands.findDocxParagraphs({version_id:id,expected:edits[i].expected})
    locate(old=>({...old,[i]:found}))
-   if(found.length===1)change(i,{paragraph_index:found[0].paragraph_index,clause_path:found[0].clause_path})
+   if(found.length!==1)change(i,{paragraph_index:-1,clause_path:''});if(found.length===1)change(i,{paragraph_index:found[0].paragraph_index,clause_path:found[0].clause_path})
  }
  async function submit(){
    report(undefined)
    const utc=new Date().toISOString()
-   const plan={version_id:id,edits:edits.map(e=>({...e,author:author.trim(),comment:e.comment.trim(),utc}))}
+   const plan={version_id:id,matter_id:matter,confirmed:edits.map((_,i)=>i),edits:edits.map(e=>({...e,author:author.trim(),comment:e.comment.trim(),utc}))}
    if(new TextEncoder().encode(JSON.stringify(plan)).length>65000)throw 'limit'
-   report(await commands.exportDocxRedline(plan))
+   report(await commands.exportDocxRedline(plan));await exportsForCase()
  }
  return <>
    <Button icon={<FileWordOutlined/>} onClick={start} disabled={busy}>导出 Word 红线稿</Button>
-   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={()=>{show(false);reset();sign('');pick('');setDocs([])}}>
+   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={()=>{if(!result&&edits.some(e=>e.expected||e.comment||e.replacement))Modal.confirm({title:"关闭并暂存当前修改？",content:"仅在本案抽屉内保留，切换事项或退出应用会清空。",okText:"暂存并关闭",cancelText:"继续修改",onOk:()=>show(false)});else show(false)}}>
     <div className="fields preservation">{errors}
      <p className="time">保留对方修订与批注。仅生成只读副本和对照表，不会发送文件。</p>
-     {!busy&&!docs.length&&<Alert type="info" message="请先在知识与先例中导入 DOCX 合同。"/>}
+     {!busy&&!docs.length&&!local.length&&<Alert type="info" message="请在案卷中挂载 DOCX 或选择知识库原件。"/>}
      <label>合同原件<Select aria-label="合同原件" placeholder="选择已导入的合同" showSearch optionFilterProp="label" disabled={busy}
-       options={docs.map(v=>({value:v.meta.version_id,label:v.source_filename+' · 第 '+v.revision+' 版'+(v.superseded?'（已替代）':'')}))}
+       options={[...local.map(f=>({value:f.file_id,label:"案卷 · "+f.filename+" · V"+f.version_no})),...docs.map(v=>({value:v.meta.version_id,label:v.source_filename+' · 第 '+v.revision+' 版'+(v.superseded?'（已替代）':'')}))]}
        value={id||undefined} onChange={v=>{pick(v);reset()}}/></label>
+     {!!history.length&&<details><summary>历次红线稿 · {history.length}</summary>{history.map(h=><div key={h.export_id}>{h.name} · {files.find(f=>f.file_id===h.case_file_id)?.filename||"知识库"} · 跳过 {h.skipped} 处{download(h.export_id,h.name)}</div>)}</details>}
      {doc&&<><details><summary>核对原件摘要</summary><code>{doc.blob_hash}</code></details>
      <label>法务作者<Input aria-label="法务作者" disabled={busy} value={author} maxLength={64} onChange={e=>{sign(e.target.value);report(undefined)}}/></label>
      {edits.map((e,i)=><Card size="small" title={'修改 '+(i+1)} key={i} extra={edits.length>1&&<Button type="link" disabled={busy} onClick={()=>{set(edits.filter((_,j)=>j!==i));locate({});report(undefined)}}>移除</Button>}>
       <div className="fields">
        <Select aria-label="修改方式" disabled={busy} value={e.kind} options={Object.entries(labels).map(([value,label])=>({value,label}))} onChange={kind=>change(i,{kind,replacement:''})}/>
-       <label>原文片段<Input aria-label="原文片段" disabled={busy} value={e.expected} placeholder="粘贴可唯一识别的连续原文" onChange={ev=>{change(i,{expected:ev.target.value,clause_path:'',paragraph_index:0});const next={...hits};delete next[i];locate(next)}}/></label>
+       <label>原文片段<Input.TextArea rows={3} aria-label="原文片段" disabled={busy} value={e.expected} placeholder="粘贴可唯一识别的连续原文" onChange={ev=>{change(i,{expected:ev.target.value,clause_path:'',paragraph_index:-1});const next={...hits};delete next[i];locate(next)}}/></label>
        <div className="bar"><Button onClick={()=>act(()=>lookup(i))} disabled={busy||!e.expected.trim()}>定位原文</Button>
-        <label>段落号<Input aria-label="段落号" type="number" min={1} max={25000} value={e.paragraph_index+1} disabled={busy}
+        <label>段落号<Input aria-label="段落号" type="number" min={1} max={25000} value={e.paragraph_index<0?'':e.paragraph_index+1} disabled
           onChange={ev=>change(i,{paragraph_index:Math.max(0,Number(ev.target.value)-1),clause_path:''})}/></label>
        </div>
+       {(hits[i]?.length??0)>1&&<Alert type="warning" message="命中多段，请对照上下文点击唯一段落。"/>}
        {hits[i]?.length===0&&<Alert type="warning" message="未找到原文，请核对文字及标点。"/>}
        {hits[i]?.map(h=><button className="paragraph-hit" type="button" disabled={busy} key={h.paragraph_index} aria-pressed={h.paragraph_index===e.paragraph_index}
          onClick={()=>change(i,{paragraph_index:h.paragraph_index,clause_path:h.clause_path})}>第 {h.paragraph_index+1} 段 · {h.clause_path}<br/>{h.excerpt}</button>)}
-       {needsText(e)&&<label>建议文字<Input aria-label="建议文字" value={e.replacement} disabled={busy} onChange={ev=>change(i,{replacement:ev.target.value})}/></label>}
-       <label>批注理由<Input aria-label="批注理由" disabled={busy} value={e.comment} onChange={ev=>change(i,{comment:ev.target.value})}/></label>
+       {needsText(e)&&<label>建议文字<Input.TextArea rows={3} aria-label="建议文字" value={e.replacement} disabled={busy} onChange={ev=>change(i,{replacement:ev.target.value})}/></label>}
+       <label>批注理由<Input.TextArea rows={3} aria-label="批注理由" disabled={busy} value={e.comment} onChange={ev=>change(i,{comment:ev.target.value})}/></label>
       </div>
      </Card>)}
      <div className="bar"><Button disabled={busy||edits.length>=100} onClick={()=>{set([...edits,blank()]);report(undefined)}}>添加修改</Button>
@@ -82,7 +95,8 @@ export function Redline({act,busy,errors}:{act:(fn:()=>Promise<void>)=>Promise<v
       <Alert showIcon type={result.skipped_edits.length?'warning':'success'} message={'已写入 '+result.applied+' 处，跳过 '+result.skipped_edits.length+' 处'}
        description={result.skipped_edits.map(s=><div key={s.index}>修改 {s.index+1} · {s.reason}</div>)}/>
       <h3>{result.display_name}</h3><p>只读归档文件</p><code>{result.docx}<br/>{result.markdown}</code>
-      <h3>对照表预览</h3>
+      {download(result.export_id,result.display_name)}
+      <h3>对照表预览</h3><Button onClick={()=>act(()=>navigator.clipboard.writeText(edits.map((e,i)=>[i+1,e.clause_path,labels[e.kind],e.expected,e.replacement,e.comment,result.skipped_edits.find(s=>s.index===i)?.reason||"已写入"].join("\t")).join("\n")))}>复制纯文本对照表</Button>
       {edits.map((e,i)=>{
        const skip=result.skipped_edits.find(s=>s.index===i)
        return <div className="compare" key={i}>
