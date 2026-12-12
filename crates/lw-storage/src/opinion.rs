@@ -180,6 +180,28 @@ fn markdown(p: &Prepared, o: &Opinion, run: &str) -> String {
             ))
         }
     }
+    if !o.clause_edit_proposals.is_empty()
+        || !o.authorization_chain.is_empty()
+        || !o.labor_checks.is_empty()
+        || !o.timeline.is_empty()
+        || !o.claim_map.is_empty()
+    {
+        let structured = serde_json::to_value(o).expect("serializable opinion");
+        s.push_str("\n## 专业核对记录\n");
+        for k in [
+            "clause_edit_proposals",
+            "authorization_chain",
+            "labor_checks",
+            "timeline",
+            "claim_map",
+        ] {
+            if let Some(rows) = structured[k].as_array() {
+                for row in rows {
+                    s.push_str(&format!("- {}\n", escape(&row.to_string())));
+                }
+            }
+        }
+    }
     s.push_str("\n## 缺失材料\n\n");
     for item in &o.missing_information {
         s.push_str(&format!("- {}\n", escape(item)))
@@ -576,7 +598,7 @@ impl Store {
             .bind(l.manifest.as_slice())
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO local_opinions VALUES(?,?,?,?,?,?,0,?)")
+        sqlx::query("INSERT INTO local_opinions VALUES(?,?,?,?,?,?,0,?,2)")
             .bind(&artifact)
             .bind(&l.run)
             .bind(&package)

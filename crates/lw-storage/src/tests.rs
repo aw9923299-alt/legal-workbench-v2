@@ -41,7 +41,7 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     .fetch_one(&s.readers)
     .await
     .unwrap();
-    assert_eq!(tables, 53);
+    assert_eq!(tables, 54);
     assert!(
         sqlx::query("INSERT INTO jobs(id,kind,idempotency_key,available_at,attempt,state) VALUES('x','verify_ledger','x',0,0,'requested')")
             .execute(&s.readers)

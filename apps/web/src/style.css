@@ -194,3 +194,8 @@ small{font-size:13px;color:#56657b;line-height:1.65}
  .redline-summary.bar{gap:6px}
  .redline-summary .ant-btn{padding-inline:8px}
 }
+.source-list{border:1px solid #dce3ec;border-radius:6px}
+.source-part{padding:8px;cursor:text}
+.source-part p{margin:0;white-space:pre-wrap}
+.source-part:hover,.source-part[data-active=true]{background:#edf6ff}
+.source-list+.bar{padding-top:8px}

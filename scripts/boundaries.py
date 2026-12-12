@@ -91,7 +91,7 @@ frozen_m5a = {'0006': 'e691a9bbf3d3d168ee8d61a63ffef9fe32641346d31711f78e4be0323
     '0009': '33732d2df9c72311a8ad909cfc8729503c255a1785d3b33ba5ae9e4ee78224cb',
     '0010': 'befe5d6d66517b9f17e0ba58b8b5ad95f378c6dbfb577232be8605634d26ad72'}
 steps = sorted((ROOT / "crates/lw-storage/migrations").glob("00*.sql"))
-require([int(path.name[:4]) for path in steps] == list(range(1,11)), "expected consecutive migrations 0001–0010")
+require([int(path.name[:4]) for path in steps] == list(range(1,12)), "expected consecutive migrations 0001–0011")
 for path in steps:
     n=int(path.name[:4])
     if 6 <= n <= 10:
@@ -99,4 +99,4 @@ for path in steps:
     if n>5:
         sql=path.read_text()
         require(f"PRAGMA user_version = {n};" in sql and sql.count("CREATE TABLE ")==sql.count(") STRICT;"),path.name)
-print("Workspace boundaries, M0–M5A pins, 15 fixture hashes, RFC and STRICT migrations through M5 v10 verified.")
+print("Workspace boundaries, M0–M5A pins, 15 fixture hashes, RFC and STRICT migrations through M5 v11 verified.")

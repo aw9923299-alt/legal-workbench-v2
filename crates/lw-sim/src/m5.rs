@@ -228,6 +228,66 @@ pub async fn handoff(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) 
             at,
         )
         .await?);
+    // 19. An excerpt is a suggestion, never an implicit first paragraph.
+    let key = DraftKey {
+        matter_id: matter.clone(),
+        source_kind: "case_file".into(),
+        source_id: file.clone(),
+    };
+    let a = lw_parser::parse("a.docx", &std::fs::read(&src)?)?;
+    let b = lw_parser::parse(
+        "b.txt",
+        "合成合同\n第八条 责任上限为已付价款。\n第九条 新增权利".as_bytes(),
+    )?;
+    let diff = lw_parser::diff_legal_documents(&a, &b);
+    for k in ["Added", "Deleted", "Modified"] {
+        assert!(diff.iter().any(|r| r.kind == k))
+    }
+    assert!(
+        diff.iter()
+            .any(|r| r.path == "删除修订" && r.kind == "Deleted")
+    );
+    assert!(diff.iter().any(|r| r.path == "批注" && r.kind == "Deleted"));
+    let mut proposal = ClauseEditProposal {
+        clause_path: "第八条".into(),
+        quote_excerpt: "。".into(),
+        operation: EditKind::ReplaceText,
+        suggested_text: "合成".into(),
+        risk_level: "高".into(),
+        rationale: "需确认".into(),
+        source_refs: vec!["sample".into()],
+        negotiation_floor: "合成".into(),
+    };
+    let rows = lw_parser::paragraphs(&a);
+    for quote in ["。", "完全不存在"] {
+        proposal.quote_excerpt = quote.into();
+        assert_eq!(
+            lw_parser::proposed_edit(&rows, &proposal).paragraph_index,
+            -1
+        )
+    }
+    assert!(db.import_edits(v, &key, "absent", &[], at).await.is_err());
+    assert_eq!(
+        db.redline_draft(&key, None, false, at).await?,
+        Report::RedlineDraft(None)
+    );
+    proposal.quote_excerpt = "全部价款".into();
+    let e = lw_parser::proposed_edit(&rows, &proposal);
+    assert_eq!(e.paragraph_index, 1);
+    let draft = RedlineDraft {
+        author: "合成".into(),
+        updated_at: String::new(),
+        edits: vec![e],
+    };
+    let saved = db
+        .redline_draft(&key, Some(draft.clone()), false, at)
+        .await?;
+    assert_eq!(db.redline_draft(&key, None, false, at).await?, saved);
+    assert!(
+        db.redline_draft(&key, Some(draft), false, at)
+            .await
+            .is_err()
+    );
     let mut ambiguous = edits[0].clone();
     ambiguous.expected = "。".into();
     let mut plan = RedlinePlan {

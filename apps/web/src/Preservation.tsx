@@ -1,9 +1,9 @@
 import {leave,useDirty} from './Desktop'
-import {useState, type ReactNode} from 'react'
+import {useEffect,useRef,useState, type ReactNode} from 'react'
 import {Alert, Button, Modal, Card, Drawer, Input, Select, Tag} from 'antd'
 import {FileWordOutlined} from '@ant-design/icons'
 import {commands, type BackupRecord_Serialize, type DrillReport, type EditKind, type ParagraphHit,
-  type ProofReport, type CaseFile_Serialize as CaseFile, type CaseExport_Serialize as CaseExport, type RedlineEdit, type Segment,type RedlineResult, type Version_Serialize} from './bindings'
+  type ProofReport, type CaseFile_Serialize as CaseFile, type CaseExport_Serialize as CaseExport, type RedlineEdit, type SourceParagraph,type RedlineResult, type Version_Serialize} from './bindings'
 
 const labels:Record<EditKind,string>={ReplaceText:'替换原文',InsertAfter:'在原文后插入',DeleteText:'删除原文',AddCommentOnly:'仅加批注'}
 const blank=():RedlineEdit=>({paragraph_index:-1,clause_path:'',kind:'ReplaceText',expected:'',replacement:'',author:'',utc:'',comment:''})
@@ -19,8 +19,11 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  const [edits,set]=useState([blank()])
  const [hits,locate]=useState<{[index:number]:ParagraphHit[]}>({})
  const [result,report]=useState<RedlineResult>()
- const [parts,read]=useState<Segment[]>([]),[selectedText,selectText]=useState('')
- const dirty=open&&!result&&!!(author||edits.some(e=>e.expected||e.replacement||e.comment))
+ const [parts,read]=useState<SourceParagraph[]>([]),[total,count]=useState(0),[focus,select]=useState(0)
+ const [ready,loaded]=useState(false),[persisted,mark]=useState(''),[failure,fail]=useState('')
+ const stamp=useRef(''),queue=useRef(Promise.resolve())
+ const snapshot=JSON.stringify({author,edits})
+ const dirty=open&&ready&&snapshot!==persisted
  useDirty(dirty)
  const local=files.filter(f=>/\.docx$/i.test(f.filename))
  const [history,historySet]=useState<CaseExport[]>([]),[saved,setSaved]=useState('')
@@ -34,12 +37,46 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
    {saved===id&&<Button onClick={()=>act(async()=>{await commands.revealCopy(id)})}>在 Finder 中显示</Button>}</div>
  }
  const doc=local.find(v=>v.file_id===id)||docs.find(v=>v.meta.version_id===id)
+ const key={matter_id:matter||'',source_kind:local.some(f=>f.file_id===id)?'case_file':'knowledge',source_id:id}
  async function paragraphs(after:number){
-   if(!matter)return
-   const r=await commands.work({case_segments:{matter_id:matter,file_id:id,after}})
-   if(typeof r==='object'&&r.segments){read(r.segments);selectText('')}
+   const r=await commands.work({redline_paragraphs:{key,after}})
+   if(typeof r==='object'&&r.paragraphs){read(r.paragraphs.rows);count(r.paragraphs.total)}
  }
- function reset(){read([]);selectText('');set([blank()]);locate({});report(undefined)}
+ function reset(){loaded(false);read([]);select(0);sign('');set([blank()]);locate({});report(undefined);fail('')}
+ useEffect(()=>{
+   if(!open||!id)return
+   let live=true
+   void act(async()=>{
+    const r=await commands.work({redline_draft:{key,save:null,clear:false}})
+    if(!live||typeof r==='string')return
+    const d=r.redline_draft,author=d?.author||'',edits=d?.edits.length?d.edits:[blank()]
+    stamp.current=d?.updated_at||'';sign(author);set(edits);mark(JSON.stringify({author,edits}));loaded(true)
+    await paragraphs(0)
+   })
+   return ()=>{live=false}
+ },[id,open])
+ function persist(clear=false){
+  const task=queue.current.then(async()=>{
+    if(new TextEncoder().encode(snapshot).length>60000)throw 'limit'
+    const r=await commands.work({redline_draft:{key,save:{edits,author,updated_at:stamp.current},clear}})
+    if(typeof r==='string')throw 'storage'
+    stamp.current=r.redline_draft?.updated_at||''
+    if(clear){reset();mark(JSON.stringify({author:'',edits:[blank()]}));loaded(true);await paragraphs(0)}
+    else mark(snapshot)
+    fail('')
+  })
+  queue.current=task.catch(()=>fail('草稿未保存，请核对版本或缩小草稿后重试。'))
+  return task
+ }
+ useEffect(()=>{
+   if(!dirty)return
+   const timer=setTimeout(()=>{void persist().catch(()=>{})},350)
+   return ()=>clearTimeout(timer)
+ },[dirty,snapshot])
+ function close(){
+  if(!dirty){show(false);reset();return}
+  Modal.confirm({title:'保存修改并关闭？',okText:'保存并关闭',cancelText:'继续修改',onOk:async()=>{await persist();show(false);reset()}})
+ }
  function start(){
    show(true)
    void act(async()=>{
@@ -64,6 +101,7 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
    if(found.length!==1)change(i,{paragraph_index:-1,clause_path:''});if(found.length===1)change(i,{paragraph_index:found[0].paragraph_index,clause_path:found[0].clause_path})
  }
  async function submit(){
+   if(dirty)await persist()
    report(undefined)
    const utc=new Date().toISOString()
    const plan={version_id:id,matter_id:matter,confirmed:edits.map((_,i)=>i),edits:edits.map(e=>({...e,author:author.trim(),comment:e.comment.trim(),utc}))}
@@ -72,9 +110,9 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  }
  return <>
    <Button icon={<FileWordOutlined/>} onClick={start} disabled={busy}>导出 Word 红线稿</Button>
-   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={()=>leave(()=>show(false),dirty)}
+   <Drawer title="导出 Word 红线稿" open={open} width={610} destroyOnHidden onClose={close}
     styles={{footer:{background:'#fff',borderTop:'1px solid #d8dee8'},body:{overflowY:'auto'}}}
-    footer={doc&&(     <div className="bar redline-summary"><span>已填妥 {edits.filter(valid).length} / {edits.length} 处</span><Button disabled={busy||edits.length>=100} onClick={()=>{set([...edits,blank()]);report(undefined)}}>添加修改</Button>
+    footer={doc&&ready&&(     <div className="bar redline-summary"><span>已填妥 {edits.filter(valid).length} / {edits.length} 处</span><Button disabled={busy||edits.length>=100} onClick={()=>{select(edits.length);set([...edits,blank()]);report(undefined)}}>添加修改</Button>
       <Button type="primary" loading={busy} disabled={!author.trim()||!edits.every(valid)} onClick={()=>act(submit)}>生成只读副本</Button></div>)}>
     <div className="fields preservation">{errors}
      <p className="time">保留对方修订与批注。仅生成只读副本和对照表，不会发送文件。</p>
@@ -83,27 +121,27 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
        options={[...local.map(f=>({value:f.file_id,label:"案卷 · "+f.filename+" · V"+f.version_no})),...docs.map(v=>({value:v.meta.version_id,label:v.source_filename+' · 第 '+v.revision+' 版'+(v.superseded?'（已替代）':'')}))]}
        value={id||undefined} onChange={v=>leave(()=>{pick(v);reset()},dirty)}/></label>
      {!!history.length&&<details><summary>历次红线稿 · {history.length}</summary>{history.map(h=><div key={h.export_id}>{h.name} · {files.find(f=>f.file_id===h.case_file_id)?.filename||"知识库"} · 跳过 {h.skipped} 处{download(h.export_id,h.name)}</div>)}</details>}
-     {doc&&<><details><summary>核对原件摘要</summary><code>{doc.blob_hash}</code></details>
+     {failure&&<Alert type="error" message={failure}/>}
+     {doc&&ready&&<><details><summary>核对原件摘要</summary><code>{doc.blob_hash}</code></details>
      <label>法务作者<Input aria-label="法务作者" disabled={busy} value={author} maxLength={64} onChange={e=>{sign(e.target.value);report(undefined)}}/></label>
-     {matter&&'file_id' in doc&&<details onToggle={event=>{if(event.currentTarget.open&&!parts.length)void act(()=>paragraphs(0))}}>
-       <summary>从案卷原文选取文字</summary>
-       <div className="source-list">{parts.map(p=><p key={p.ordinal} onMouseUp={event=>{
+     <div><div className="heading"><b>合同原文 · {total} 段</b><small>{dirty?'正在暂存…':'草稿已同步'}</small></div>
+      <div className="bar"><Select aria-label="当前修改" value={focus} options={edits.map((_,i)=>({value:i,label:'修改 '+(i+1)}))} onChange={select}/></div>
+      <small>点击段落或划选连续原文，直接填入当前修改。</small>
+      <div className="source-list">{parts.map(p=><div key={p.index} className="source-part" data-active={edits[focus]?.paragraph_index===p.index}>
+       <small>第 {p.index+1} 段 · {p.path||'正文'}</small>
+       <p onMouseUp={event=>{
         const s=window.getSelection()
-        selectText(s&&s.rangeCount&&event.currentTarget.contains(s.getRangeAt(0).commonAncestorContainer)?s.toString():'')
-       }}>{p.body}</p>)}</div>
-       <div className="bar"><Button disabled={busy||!parts.length||parts[0].ordinal===1} onClick={()=>act(()=>paragraphs(Math.max(0,parts[0].ordinal-11)))}>上一页</Button>
-       <Button disabled={busy||!parts.length||parts.at(-1)?.ordinal===doc.segment_count} onClick={()=>act(()=>paragraphs(parts.at(-1)!.ordinal))}>下一页</Button>
-       <Button disabled={!selectedText.trim()||busy||edits.length>=100} onClick={()=>{
-        const last=edits.at(-1)!
-        const i=last.expected||last.comment||last.replacement?edits.length:edits.length-1
-        const excerpt=selectedText
-        set([...edits.slice(0,i),{...blank(),expected:excerpt}]);selectText('')
-        void act(()=>lookup(i,excerpt))
-       }}>选文新增修改并定位</Button></div>
-     </details>}
-     {edits.map((e,i)=><Card size="small" title={'修改 '+(i+1)} key={i} extra={edits.length>1&&<Button type="link" disabled={busy} onClick={()=>{set(edits.filter((_,j)=>j!==i));locate({});report(undefined)}}>移除</Button>}>
+        if(busy||s&&!s.isCollapsed&&!event.currentTarget.contains(s.getRangeAt(0).commonAncestorContainer))return
+        const expected=s?.toString()||p.text
+        change(focus,{expected,clause_path:p.path,paragraph_index:p.index})
+        locate(old=>({...old,[focus]:[{paragraph_index:p.index,clause_path:p.path,excerpt:expected}]}))
+       }}>{p.text}</p></div>)}</div>
+       <div className="bar"><Button disabled={busy||!parts[0]?.index} onClick={()=>act(()=>paragraphs(Math.max(0,parts[0].index-24)))}>上一页</Button>
+       <Button disabled={busy||!parts.length||parts.at(-1)!.index+1>=total} onClick={()=>act(()=>paragraphs(parts.at(-1)!.index+1))}>下一页</Button></div></div>
+     {edits.map((e,i)=><Card size="small" title={'修改 '+(i+1)} key={i} extra={edits.length>1&&<Button type="link" disabled={busy} onClick={()=>{select(0);set(edits.filter((_,j)=>j!==i));locate({});report(undefined)}}>移除</Button>}>
       <div className="fields">
        <Select aria-label="修改方式" disabled={busy} value={e.kind} options={Object.entries(labels).map(([value,label])=>({value,label}))} onChange={kind=>change(i,{kind,replacement:''})}/>
+       {e.paragraph_index<0&&e.expected&&<Tag color="orange">需人工定位</Tag>}
        <label>原文片段<Input.TextArea rows={3} aria-label="原文片段" disabled={busy} value={e.expected} placeholder="粘贴可唯一识别的连续原文" onChange={ev=>{change(i,{expected:ev.target.value,clause_path:'',paragraph_index:-1});const next={...hits};delete next[i];locate(next)}}/></label>
        <div className="bar"><Button onClick={()=>act(()=>lookup(i))} disabled={busy||!e.expected.trim()}>定位原文</Button>
         <label>段落号<Input aria-label="段落号" type="number" min={1} max={25000} value={e.paragraph_index<0?'':e.paragraph_index+1} disabled
@@ -122,6 +160,7 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
       <Alert showIcon type={result.skipped_edits.length?'warning':'success'} message={'已写入 '+result.applied+' 处，跳过 '+result.skipped_edits.length+' 处'}
        description={result.skipped_edits.map(s=><div key={s.index}>修改 {s.index+1} · {s.reason}</div>)}/>
       <h3>{result.display_name}</h3><p>只读归档文件</p><code>{result.docx}<br/>{result.markdown}</code>
+      <div className="bar"><Button onClick={close}>保留草稿并关闭</Button><Button danger onClick={()=>Modal.confirm({title:'清空此版本的红线草稿？',onOk:()=>persist(true)})}>清空草稿</Button></div>
       {download(result.export_id,result.display_name)}
       <h3>对照表预览</h3><Button onClick={()=>act(()=>navigator.clipboard.writeText(edits.map((e,i)=>[i+1,e.clause_path,labels[e.kind],e.expected,e.replacement,e.comment,result.skipped_edits.find(s=>s.index===i)?.reason||"已写入"].join("\t")).join("\n")))}>复制纯文本对照表</Button>
       {edits.map((e,i)=>{

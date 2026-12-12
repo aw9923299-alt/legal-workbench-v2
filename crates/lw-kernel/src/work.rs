@@ -182,6 +182,21 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    RedlineDraft {
+        key: DraftKey,
+        save: Option<RedlineDraft>,
+        clear: bool,
+    },
+    RedlineParagraphs {
+        key: DraftKey,
+        after: u32,
+    },
+    ImportClauseEdits {
+        key: DraftKey,
+        artifact_id: String,
+        selected: Vec<u32>,
+    },
+    DiffCaseFileVersions(DiffRequest),
     ListProposals {
         matter_id: String,
         cursor: String,
@@ -334,10 +349,28 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
-    Proposals { items: Vec<Proposal>, next: String },
-    Cases { items: Vec<Case>, next: String },
-    Reviews { items: Vec<Card>, next: String },
-    Letters { items: Vec<Letter>, next: String },
+    RedlineDraft(Option<RedlineDraft>),
+    Paragraphs {
+        rows: Vec<SourceParagraph>,
+        total: u32,
+    },
+    Diff(DiffPage),
+    Proposals {
+        items: Vec<Proposal>,
+        next: String,
+    },
+    Cases {
+        items: Vec<Case>,
+        next: String,
+    },
+    Reviews {
+        items: Vec<Card>,
+        next: String,
+    },
+    Letters {
+        items: Vec<Letter>,
+        next: String,
+    },
     Register(Register),
     Directory(Vec<String>),
     Exports(Vec<CaseExport>),
@@ -346,12 +379,49 @@ pub enum Report {
     Segments(Vec<Segment>),
     Case(Box<Dossier>),
     Letter(Box<Letter>),
-    Inbox { items: Vec<Letter>, next: String },
+    Inbox {
+        items: Vec<Letter>,
+        next: String,
+    },
     Id(String),
     Packet(Box<Packet>),
     Page(Option<PageImage>),
     Impacts(Vec<Impact>),
     Matches(Vec<String>),
-    Difference { before: String, after: String },
+    Difference {
+        before: String,
+        after: String,
+    },
     Done,
 }
+
+value!(DraftKey {
+    matter_id: String,
+    source_kind: String,
+    source_id: String
+});
+value!(PendingEdit {
+    paragraph_index: i32,
+    clause_path: String,
+    kind: EditKind,
+    expected: String,
+    replacement: String,
+    comment: String,
+    author: String,
+    utc: String
+});
+value!(RedlineDraft{author:String,edits:Vec<PendingEdit>,updated_at:String});
+value!(SourceParagraph {
+    index: u32,
+    path: String,
+    text: String
+});
+value!(DiffRequest {
+    matter_id: String,
+    old_id: String,
+    new_id: String,
+    changes_only: bool,
+    after: u32
+});
+value!(DiffLine{kind:String,path:String,old:Option<u32>,new:Option<u32>,before:String,after:String,prefix:String,suffix:String});
+value!(DiffPage{rows:Vec<DiffLine>,counts:Vec<(String,u32)>,next:Option<u32>});

@@ -50,6 +50,18 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
+            Work::RedlineDraft { key, save, clear } => {
+                db.redline_draft(&key, save, clear, now).await
+            }
+            Work::RedlineParagraphs { key, after } => {
+                db.redline_paragraphs(v, &key, after, now).await
+            }
+            Work::ImportClauseEdits {
+                key,
+                artifact_id,
+                selected,
+            } => db.import_edits(v, &key, &artifact_id, &selected, now).await,
+            Work::DiffCaseFileVersions(q) => db.diff_versions(v, q, now).await,
             Work::AuthorizeCaseFile {
                 matter_id,
                 file_id,

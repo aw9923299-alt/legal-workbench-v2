@@ -1,5 +1,105 @@
 {
-  "1244794c7c6394c020917b367d914819fc504c03e345a5ea309d6b7da5a0c638": {
+  "62a732d79ecf1647af16fc257e8f8f196da47ae35b96e986b5f1fa3f6b698852": {
+    "authorization_chain": [
+      {
+        "subject": "合成课件",
+        "licensor": "原作者",
+        "licensee": "合成业务方",
+        "scope": "线上使用",
+        "evidence": "授权条款",
+        "gap": "需核转授权",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "facts": [
+      {
+        "text": "合成测试仅提供《宣传物料著作权与授权链核验规范》，未提供个案材料。",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "issues": [
+      {
+        "text": "全部素材是否都能追溯至权利人？",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "formal_legal_basis": [
+      {
+        "text": "逐一核对素材来源和权利人至使用方的授权链。",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "analysis": [
+      {
+        "text": "逐一核对素材来源和权利人至使用方的授权链。 需先取得授权文件及素材清单。",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "risks": [
+      {
+        "text": "转授权缺口可能导致使用超出约定。",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "recommended_actions": [
+      {
+        "text": "逐项登记图片、音乐和字体并核对授权。",
+        "source_refs": [
+          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+        ]
+      }
+    ],
+    "missing_information": [
+      "授权文件及素材清单"
+    ],
+    "confidence_percent": 75,
+    "specialist": [
+      {
+        "field": "rights_objects",
+        "items": [
+          {
+            "text": "逐项登记图片、音乐和字体并核对授权。",
+            "source_refs": [
+              "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "8b9c2b433db0ccb2603bf6ca6d8e9b34df0a6d02d397018c2b71da849d63b81d": {
+    "timeline": [
+      {
+        "date": "2026-01-01",
+        "event": "合成验收争议",
+        "source_refs": [
+          "62e0812a52f22023fa81ad59bd05dcf080efc792532c5c7148354f4c7e5b9c54.3"
+        ]
+      }
+    ],
+    "claim_map": [
+      {
+        "claim": "价款请求",
+        "evidence": "合成验收单",
+        "purpose": "证明交付",
+        "gap": "签收待补",
+        "source_refs": [
+          "62e0812a52f22023fa81ad59bd05dcf080efc792532c5c7148354f4c7e5b9c54.3"
+        ]
+      }
+    ],
     "facts": [
       {
         "text": "合成测试仅提供《商事履约争议与应收款处理指引》，未提供个案材料。",
@@ -66,141 +166,7 @@
       }
     ]
   },
-  "5d040961875dbfe45b2e927f332925c2b0a58eaf07722c0b8d31e074f0b0f7b8": {
-    "facts": [
-      {
-        "text": "合成测试仅提供《劳动用工违纪解除审查指引》，未提供个案材料。",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "issues": [
-      {
-        "text": "制度制定和送达证据是否完整？",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "formal_legal_basis": [
-      {
-        "text": "核对适用制度的民主程序、协商和公示记录。",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "analysis": [
-      {
-        "text": "核对适用制度的民主程序、协商和公示记录。 需先取得公示和签收记录。",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "risks": [
-      {
-        "text": "缺少签收记录会妨碍适用版本核对。",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "recommended_actions": [
-      {
-        "text": "先核对讨论纪要、公示及签收记录。",
-        "source_refs": [
-          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-        ]
-      }
-    ],
-    "missing_information": [
-      "公示和签收记录"
-    ],
-    "confidence_percent": 75,
-    "specialist": [
-      {
-        "field": "employment_relationship",
-        "items": [
-          {
-            "text": "先核对讨论纪要、公示及签收记录。",
-            "source_refs": [
-              "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
-            ]
-          }
-        ]
-      }
-    ]
-  },
-  "6dc659de862828b8f694e80bc50c535a1ac106b63ae725f656f8fa6594817f44": {
-    "facts": [
-      {
-        "text": "合成测试仅提供《合作与采购合同审查规范》，未提供个案材料。",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "issues": [
-      {
-        "text": "上限如何计算，哪些责任应另行确认？",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "formal_legal_basis": [
-      {
-        "text": "原则上以相关订单已付及应付价款为累计责任上限。",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "analysis": [
-      {
-        "text": "原则上以相关订单已付及应付价款为累计责任上限。 需先取得订单与价款明细。",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "risks": [
-      {
-        "text": "仅写单笔上限可能遗漏累计口径。",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "recommended_actions": [
-      {
-        "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
-        "source_refs": [
-          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-        ]
-      }
-    ],
-    "missing_information": [
-      "订单与价款明细"
-    ],
-    "confidence_percent": 75,
-    "specialist": [
-      {
-        "field": "contract_summary",
-        "items": [
-          {
-            "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
-            "source_refs": [
-              "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
-            ]
-          }
-        ]
-      }
-    ]
-  },
-  "81ebe3a89b9e671faddc1cc205a142ed3a58ad322fe6bca3c7b049f63504af0c": {
+  "a860979fd5843a2f9fea5e30e7b1ad14992597225b36b6396fb0c27f253b5a28": {
     "facts": [
       {
         "text": "合成测试仅提供《日常法律咨询分级响应规范》，未提供个案材料。",
@@ -267,67 +233,159 @@
       }
     ]
   },
-  "fe9cd85c70bc45c37ff81b3b5c087b07f72bd6966bc9a0ef216c23bcc1070fab": {
+  "c87bbed10576b830f768b6f42799cc08081b12328d51338070c661ee2c5139e5": {
+    "clause_edit_proposals": [
+      {
+        "clause_path": "第八条",
+        "quote_excerpt": "责任上限为全部价款",
+        "suggested_text": "责任上限为相关订单已付及应付价款",
+        "risk_level": "高",
+        "rationale": "避免责任扩大至全部订单",
+        "negotiation_floor": "限于相关订单",
+        "operation": "ReplaceText",
+        "source_refs": [
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+        ]
+      }
+    ],
     "facts": [
       {
-        "text": "合成测试仅提供《宣传物料著作权与授权链核验规范》，未提供个案材料。",
+        "text": "合成测试仅提供《合作与采购合同审查规范》，未提供个案材料。",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "issues": [
       {
-        "text": "全部素材是否都能追溯至权利人？",
+        "text": "上限如何计算，哪些责任应另行确认？",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "formal_legal_basis": [
       {
-        "text": "逐一核对素材来源和权利人至使用方的授权链。",
+        "text": "原则上以相关订单已付及应付价款为累计责任上限。",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "analysis": [
       {
-        "text": "逐一核对素材来源和权利人至使用方的授权链。 需先取得授权文件及素材清单。",
+        "text": "原则上以相关订单已付及应付价款为累计责任上限。 需先取得订单与价款明细。",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "risks": [
       {
-        "text": "转授权缺口可能导致使用超出约定。",
+        "text": "仅写单笔上限可能遗漏累计口径。",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "recommended_actions": [
       {
-        "text": "逐项登记图片、音乐和字体并核对授权。",
+        "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
         "source_refs": [
-          "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+          "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
         ]
       }
     ],
     "missing_information": [
-      "授权文件及素材清单"
+      "订单与价款明细"
     ],
     "confidence_percent": 75,
     "specialist": [
       {
-        "field": "rights_objects",
+        "field": "contract_summary",
         "items": [
           {
-            "text": "逐项登记图片、音乐和字体并核对授权。",
+            "text": "写明订单范围、计算基数和适用对象，单列重大过失。",
             "source_refs": [
-              "626c8bd056d3e75f0217e9f834b580c2bf7459ba4ed000cd2e820916a236ccb3.3"
+              "28940220ae5892bbd54ef248889ab45b49fd9778166954dcd8f7b7d3d05e63b2.3"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "fc6bb022654839b904525ab4ecc895f3724451eb1bf623063177bc875cabad20": {
+    "labor_checks": [
+      {
+        "substantive": "实体依据待核",
+        "procedural": "核对民主程序",
+        "milestone": "公示前",
+        "gap": "会议和签收记录",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "facts": [
+      {
+        "text": "合成测试仅提供《劳动用工违纪解除审查指引》，未提供个案材料。",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "issues": [
+      {
+        "text": "制度制定和送达证据是否完整？",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "formal_legal_basis": [
+      {
+        "text": "核对适用制度的民主程序、协商和公示记录。",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "analysis": [
+      {
+        "text": "核对适用制度的民主程序、协商和公示记录。 需先取得公示和签收记录。",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "risks": [
+      {
+        "text": "缺少签收记录会妨碍适用版本核对。",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "recommended_actions": [
+      {
+        "text": "先核对讨论纪要、公示及签收记录。",
+        "source_refs": [
+          "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
+        ]
+      }
+    ],
+    "missing_information": [
+      "公示和签收记录"
+    ],
+    "confidence_percent": 75,
+    "specialist": [
+      {
+        "field": "employment_relationship",
+        "items": [
+          {
+            "text": "先核对讨论纪要、公示及签收记录。",
+            "source_refs": [
+              "c7527842461df9fb064b01b81ae2cee58e08e68b5a9f20ea2791b1d5d7d02c7c.3"
             ]
           }
         ]

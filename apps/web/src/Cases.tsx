@@ -1,3 +1,4 @@
+import {Compare} from './Advice'
 import {leave,useDirty} from './Desktop'
 import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
@@ -58,7 +59,7 @@ export function Files({item,files,done,picks,pick,children}:{children?:ReactNode
   }catch{fail('无法读取原件，请重新打开。')}finally{lock(false)}
  }
  const versions=files.filter((f,i)=>files.findIndex(x=>x.series_id===f.series_id)===i)
- return <section><div className="heading"><h2>案卷原件</h2><div className="bar">{children}{item.state==='open'&&<Button loading={busy} onClick={()=>commands.chooseFile().then(f=>{if(f){select(f);fail('')}}).catch(()=>fail('无法打开文件选择器。'))}>选择原件</Button>}</div></div>
+ return <section><div className="heading"><h2>案卷原件</h2><div className="bar"><Compare files={files} id={item.id}/>{children}{item.state==='open'&&<Button loading={busy} onClick={()=>commands.chooseFile().then(f=>{if(f){select(f);fail('')}}).catch(()=>fail('无法打开文件选择器。'))}>选择原件</Button>}</div></div>
  <small>可拖入单个 DOCX、PDF 或图片。默认仅保存在本案，分析需另行授权。</small>
  {error&&<Alert type="error" message={error}/>}
  {files.map(f=><div className="row" key={f.file_id}><div><Tag>V{f.version_no}</Tag>{f.filename}<small>{f.segment_count} 段 · {f.analysis_authorized?'已授权':'未授权分析'}</small></div><Button disabled={busy} onClick={()=>read(f)}>查看原文</Button>

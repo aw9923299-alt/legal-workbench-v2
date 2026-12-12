@@ -99,6 +99,17 @@ pub struct Claim {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Opinion {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clause_edit_proposals: Vec<ClauseEditProposal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authorization_chain: Vec<AuthorizationLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labor_checks: Vec<LaborCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<DisputeEvent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claim_map: Vec<ClaimEvidence>,
+
     pub facts: Vec<Claim>,
     pub issues: Vec<Claim>,
     pub formal_legal_basis: Vec<Claim>,
@@ -114,6 +125,54 @@ pub struct Opinion {
 pub struct Section {
     pub field: String,
     pub items: Vec<Claim>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClauseEditProposal {
+    pub clause_path: String,
+    pub quote_excerpt: String,
+    pub suggested_text: String,
+    pub risk_level: String,
+    pub rationale: String,
+    pub negotiation_floor: String,
+    pub operation: crate::EditKind,
+    pub source_refs: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationLink {
+    pub subject: String,
+    pub licensor: String,
+    pub licensee: String,
+    pub scope: String,
+    pub evidence: String,
+    pub gap: String,
+    pub source_refs: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LaborCheck {
+    pub substantive: String,
+    pub procedural: String,
+    pub milestone: String,
+    pub gap: String,
+    pub source_refs: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DisputeEvent {
+    pub date: String,
+    pub event: String,
+    pub source_refs: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimEvidence {
+    pub claim: String,
+    pub evidence: String,
+    pub purpose: String,
+    pub gap: String,
+    pub source_refs: Vec<String>,
 }
 impl Opinion {
     pub fn groups(&self) -> impl Iterator<Item = (&str, &[Claim])> {
@@ -248,6 +307,98 @@ impl Opinion {
                     used.insert(id.clone());
                 }
             }
+        }
+        let mut refs: Vec<&String> = vec![];
+        for row in &self.clause_edit_proposals {
+            if stage != Stage::ContractReview
+                || row.source_refs.is_empty()
+                || [
+                    &row.clause_path,
+                    &row.quote_excerpt,
+                    &row.risk_level,
+                    &row.rationale,
+                    &row.negotiation_floor,
+                ]
+                .iter()
+                .any(|s| s.trim().is_empty() || s.len() > 8192)
+                || !matches!(row.risk_level.as_str(), "低" | "中" | "高" | "重大")
+                || (matches!(
+                    row.operation,
+                    crate::EditKind::ReplaceText | crate::EditKind::InsertAfter
+                ) && row.suggested_text.trim().is_empty())
+            {
+                return Err(Rejected);
+            }
+            refs.extend(&row.source_refs);
+        }
+        for row in &self.authorization_chain {
+            if stage != Stage::IpCopyright
+                || row.source_refs.is_empty()
+                || [
+                    &row.subject,
+                    &row.licensor,
+                    &row.licensee,
+                    &row.scope,
+                    &row.evidence,
+                    &row.gap,
+                ]
+                .iter()
+                .any(|s| s.trim().is_empty() || s.len() > 8192)
+            {
+                return Err(Rejected);
+            }
+            refs.extend(&row.source_refs);
+        }
+        for row in &self.labor_checks {
+            if stage != Stage::LaborEmployment
+                || row.source_refs.is_empty()
+                || [&row.substantive, &row.procedural, &row.milestone, &row.gap]
+                    .iter()
+                    .any(|s| s.trim().is_empty() || s.len() > 8192)
+            {
+                return Err(Rejected);
+            }
+            refs.extend(&row.source_refs);
+        }
+        for row in &self.timeline {
+            if stage != Stage::DisputeComplaint
+                || row.source_refs.is_empty()
+                || [&row.date, &row.event]
+                    .iter()
+                    .any(|s| s.trim().is_empty() || s.len() > 8192)
+            {
+                return Err(Rejected);
+            }
+            refs.extend(&row.source_refs);
+        }
+        for row in &self.claim_map {
+            if stage != Stage::DisputeComplaint
+                || row.source_refs.is_empty()
+                || [&row.claim, &row.evidence, &row.purpose, &row.gap]
+                    .iter()
+                    .any(|s| s.trim().is_empty() || s.len() > 8192)
+            {
+                return Err(Rejected);
+            }
+            refs.extend(&row.source_refs);
+        }
+
+        for id in refs {
+            if facts.contains(id) {
+                continue;
+            }
+            if !authorized.iter().any(|h| {
+                h.chunk_id == *id
+                    && h.version.current
+                    && h.version.available
+                    && !h.version.superseded
+                    && h.version.meta.pool == AuthorityPool::VerifiedCurrent
+                    && h.version.meta.role == Role::Formal
+                    && h.version.meta.category.permits_formal()
+            }) {
+                return Err(Rejected);
+            }
+            used.insert(id.clone());
         }
         Ok(used)
     }

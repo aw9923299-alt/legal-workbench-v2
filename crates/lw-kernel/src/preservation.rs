@@ -7,7 +7,7 @@ macro_rules! contract{
  pub struct $n{$(pub $f:$t),+}
  }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, schemars::JsonSchema)]
 pub enum EditKind {
     ReplaceText,
     InsertAfter,

@@ -109,6 +109,65 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }]
         };
         let o = Opinion {
+            clause_edit_proposals: if stage == Stage::ContractReview {
+                vec![ClauseEditProposal {
+                    clause_path: "第八条".into(),
+                    quote_excerpt: "责任上限为全部价款".into(),
+                    suggested_text: "责任上限为相关订单已付及应付价款".into(),
+                    risk_level: "高".into(),
+                    rationale: "避免责任扩大至全部订单".into(),
+                    negotiation_floor: "限于相关订单".into(),
+                    operation: EditKind::ReplaceText,
+                    source_refs: vec![hit.chunk_id.clone()],
+                }]
+            } else {
+                vec![]
+            },
+            authorization_chain: if stage == Stage::IpCopyright {
+                vec![AuthorizationLink {
+                    subject: "合成课件".into(),
+                    licensor: "原作者".into(),
+                    licensee: "合成业务方".into(),
+                    scope: "线上使用".into(),
+                    evidence: "授权条款".into(),
+                    gap: "需核转授权".into(),
+                    source_refs: vec![hit.chunk_id.clone()],
+                }]
+            } else {
+                vec![]
+            },
+            labor_checks: if stage == Stage::LaborEmployment {
+                vec![LaborCheck {
+                    substantive: "实体依据待核".into(),
+                    procedural: "核对民主程序".into(),
+                    milestone: "公示前".into(),
+                    gap: "会议和签收记录".into(),
+                    source_refs: vec![hit.chunk_id.clone()],
+                }]
+            } else {
+                vec![]
+            },
+            timeline: if stage == Stage::DisputeComplaint {
+                vec![DisputeEvent {
+                    date: "2026-01-01".into(),
+                    event: "合成验收争议".into(),
+                    source_refs: vec![hit.chunk_id.clone()],
+                }]
+            } else {
+                vec![]
+            },
+            claim_map: if stage == Stage::DisputeComplaint {
+                vec![ClaimEvidence {
+                    claim: "价款请求".into(),
+                    evidence: "合成验收单".into(),
+                    purpose: "证明交付".into(),
+                    gap: "签收待补".into(),
+                    source_refs: vec![hit.chunk_id.clone()],
+                }]
+            } else {
+                vec![]
+            },
+
             facts: claim(&format!(
                 "合成测试仅提供《{}》，未提供个案材料。",
                 hit.version.title

@@ -1,3 +1,4 @@
+import {Advice} from './Advice'
 import {CalendarField,fatal} from './Desktop'
 import { useEffect,useRef, useState, type ReactNode } from 'react';
 import type {Impact, PageImage, Hit_Serialize as Hit} from './bindings';
@@ -92,6 +93,7 @@ export function Product({d,open}:{d:Detail,open:(id:string)=>void}) {
     <Tag color={d.archived?'success':'warning'}>{d.archived?'已只读归档':'待补归档'}</Tag>
     {d.citations.some(c=>!c.current)&&<Alert type="error" showIcon message="引用依据已失效或被替代，请重新核验后再使用。"/>}
     <details><summary>{d.coverage?'查看送审覆盖范围':'覆盖范围未知（旧稿）'}</summary>{d.coverage?.map(c=><p key={c.key}>{c.name}　{c.included}/{c.total} 段，{c.start}–{c.end} {c.excluded}</p>)}</details>
+    <Advice d={d} open={open}/>
     {groups.map(([name,items],i)=><div key={i} className="finding"><strong>{name}</strong><div>
       {!items.length&&'未提供'}
       {items.map((item,j)=><p key={j}>{item.text} {item.source_refs.map(k=>k.startsWith('fact:')?<Tag key={k}>事实 · {d.coverage?.find(c=>c.key===k.split(':')[1])?.name} 第 {k.split(':')[2]} 段</Tag>:

@@ -541,6 +541,7 @@ async fn long_paragraph_keeps_chunk_hash_and_translates_relative_highlights() {
     m.verified_by = Some("合成".into());
     c.store.update_knowledge_metadata(&m, NOW).await.unwrap();
     let p = c.prepare(Stage::ContractReview, "竞业限制").await;
+    o.clause_edit_proposals.clear();
     let h = &p.sources()[0];
     for g in [
         &mut o.facts,

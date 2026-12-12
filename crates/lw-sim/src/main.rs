@@ -481,7 +481,7 @@ async fn run(start: u64, n: u64) {
         .await;
     println!(
         "seeds={n} first={start} passed={n} invariants={} deadlines={} elapsed_ms={}",
-        18 * n,
+        19 * n,
         2001 * n,
         t.elapsed().as_millis()
     );
