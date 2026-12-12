@@ -14,11 +14,12 @@ use tokio::{
 };
 
 pub use lw_kernel::{
-    Accounts, Ack, Approval, AuthorityPool, Authorization, BackupInput, BackupRecord, BatchItem,
-    Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt, Matches, Message, Metadata,
-    OAuthStart, Page, PageResult, ParagraphHit, ParagraphQuery, Preview, ProofReport, Question,
-    RecoveryPass, RedlinePlan, RedlineResult, Report, RestoreInput, Role, Scope, ScopeState,
-    Search, Selection, SourceRef, Stage, Version, Work,
+    Accounts, Ack, AnalysisStarted, Approval, AuthorityPool, Authorization, BackupInput,
+    BackupRecord, BatchItem, Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt,
+    KnowledgeList, KnowledgeQuery, Matches, Message, Metadata, OAuthStart, Page, PageResult,
+    ParagraphHit, ParagraphQuery, Preview, ProofReport, Question, RecoveryPass, RedlinePlan,
+    RedlineResult, Report, RestoreInput, Role, Scope, ScopeState, Search, Selection, SourceRef,
+    Stage, Version, Work,
 };
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DirectChat {
@@ -33,6 +34,7 @@ pub struct Inbox {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Link {
+    pub matter_id: Option<String>,
     pub source: SourceRef,
     pub matter: String,
 }
@@ -74,7 +76,7 @@ pub enum Request {
     Vault,
     Ledger,
     ImportDropzoneFile(String),
-    ListKnowledgeVersions(Page),
+    ListKnowledgeVersions(KnowledgeQuery),
     UpdateKnowledgeMetadata(Metadata),
     SearchKnowledge(Search),
     RebuildFts,
@@ -106,7 +108,7 @@ pub struct LedgerStatus {
     pub checked: String,
     pub first_invalid: Option<String>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
     #[error("RollbackDetected")]
@@ -137,12 +139,16 @@ pub enum Fault {
     Protocol,
     #[error("request timed out")]
     Timeout,
+    #[error("preview expired")]
+    TicketExpired,
     #[error("storage check failed")]
     Storage,
     #[error("invalid input or ineligible authority")]
     Input,
     #[error("stale revision or lease")]
     Conflict,
+    #[error("ambiguous title {0:?}")]
+    Ambiguous(Vec<(String, String)>),
     #[error("encrypted document")]
     Encrypted,
     #[error("macros prohibited")]
@@ -192,9 +198,10 @@ pub enum Response {
     Ledger(LedgerStatus),
     Error(Fault),
     Changed(Change),
-    Versions(PageResult<Version>),
+    Versions(KnowledgeList),
     Matches(Matches),
     Rebuilt(u32),
+    AnalysisStarted(AnalysisStarted),
     Opinion(Box<Detail>),
     Excerpt(Excerpt),
 }
@@ -294,6 +301,7 @@ pub fn authenticate(s: &UnixStream) -> Result<(), Fault> {
 }
 pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
     let seconds = match request {
+        Request::PreviewCodexManifest(_) => 300,
         Request::RunLocalOpinion(_)
         | Request::ConfirmOpinion(_)
         | Request::SyncScope(_)
@@ -321,7 +329,7 @@ pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
         write(&mut s, &request).await?;
         let reply = read_limit(&mut s, MAX_RESPONSE).await?;
         match (request, &reply) {
-            (_, Response::Error(f)) => Err(*f),
+            (_, Response::Error(f)) => Err(f.clone()),
             (Request::FindDocxParagraphs(_), Response::Paragraphs(_))
             | (Request::Work(_), Response::Report(_))
             | (Request::ImportDir(_), Response::Batch(_))
@@ -362,7 +370,7 @@ pub async fn call(dir: &Path, request: Request) -> Result<Response, Fault> {
             | (Request::ListDeadlines(_), Response::Deadlines(_))
             | (Request::AckDeadline(_), Response::Done(_))
             | (Request::PreviewCodexManifest(_), Response::Preview(_))
-            | (Request::ConfirmOpinion(_), Response::Opinion(_))
+            | (Request::ConfirmOpinion(_), Response::AnalysisStarted(_))
             | (Request::Ledger, Response::Ledger(_)) => Ok(reply),
             _ => Err(Fault::Protocol),
         }

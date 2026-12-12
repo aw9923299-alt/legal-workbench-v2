@@ -50,12 +50,149 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
-            Work::AddDeadline { title, due } => db
-                .add_deadline(&title, due.parse().map_err(|_| Fault::Input)?, now)
+            Work::GlobalSearch {
+                query,
+                domain,
+                offset,
+            } => db.global_search(&query, &domain, offset, now).await,
+            Work::SearchOriginal {
+                domain,
+                id,
+                ordinal,
+            } => db.search_original(&domain, &id, ordinal).await,
+            Work::ExportSummaryReport { start, end, redact } => {
+                db.summary_report(v, &start, &end, redact, now).await
+            }
+            Work::PreviewIntake { channel, content } => {
+                return self.preview_intake(&channel, content).await;
+            }
+            Work::ConfirmIntake { ticket, info } => return self.accept_intake(ticket, info).await,
+            Work::OpinionJobs => db.analysis_jobs().await,
+            Work::RetryParams(id) => db.retry_params(&id).await,
+            Work::CancelJob(id) => {
+                db.cancel_analysis(&id, now).await.map_err(map_storage)?;
+                if let Some(sender) = self.services.cancels.lock().await.get(&id) {
+                    let _ = sender.send(true);
+                }
+                Ok(Report::Done)
+            }
+            Work::RedlineDraft { key, save, clear } => {
+                db.redline_draft(&key, save, clear, now).await
+            }
+            Work::RedlineParagraphs { key, after } => {
+                db.redline_paragraphs(v, &key, after, now).await
+            }
+            Work::ImportClauseEdits {
+                key,
+                artifact_id,
+                selected,
+            } => db.import_edits(v, &key, &artifact_id, &selected, now).await,
+            Work::DiffCaseFileVersions(q) => db.diff_versions(v, q, now).await,
+            Work::AuthorizeCaseFile {
+                matter_id,
+                file_id,
+                version,
+                allow,
+            } => db
+                .authorize_case_file(&matter_id, &file_id, version, allow, now)
+                .await
+                .map(|_| Report::Done),
+            Work::InspectManifestSource { ticket, key, after } => {
+                let tickets = self.services.tickets.lock().await;
+                let (until, p) = tickets.get(&ticket).ok_or(Fault::TicketExpired)?;
+                if *until <= now {
+                    return Err(Fault::TicketExpired);
+                }
+                db.validate_prepared(p, now).await.map_err(map_storage)?;
+                p.inspect(db, &key, after).await
+            }
+            Work::CreateLocalCase(p) => db.save_case(None, &p, now).await,
+            Work::EditCase {
+                matter_id,
+                version,
+                info,
+            } => db.save_case(Some((&matter_id, version)), &info, now).await,
+            Work::AttachCaseFile {
+                matter_id,
+                series_id,
+                path,
+            } => {
+                let _permit = self
+                    .services
+                    .visual
+                    .acquire()
+                    .await
+                    .map_err(|_| Fault::Runtime)?;
+                db.attach_file(v, &matter_id, series_id.as_deref(), path, native, now)
+                    .await
+            }
+            Work::CaseSegments {
+                matter_id,
+                file_id,
+                after,
+            } => db.case_segments(&matter_id, &file_id, after).await,
+            Work::AddDeadline {
+                matter_id,
+                title,
+                due,
+            } => db
+                .case_deadline(
+                    &title,
+                    matter_id.as_deref(),
+                    due.parse().map_err(|_| Fault::Input)?,
+                    now,
+                )
                 .await
                 .map(Report::Id),
+            Work::RegisterDeadline {
+                matter_id,
+                title,
+                due,
+            } => db
+                .register_deadline(
+                    &matter_id,
+                    &title,
+                    due.parse().map_err(|_| Fault::Input)?,
+                    now,
+                )
+                .await
+                .map(Report::Id),
+            Work::ListDeadlines { matter_id, after } => db.timeline(&matter_id, after).await,
+            Work::ReviseDeadline { .. }
+            | Work::ResolveDeadline { .. }
+            | Work::SnoozeDeadline { .. }
+            | Work::CaseDisposition { .. } => db.lifecycle(&arg, now).await,
+            Work::ListCaseExports(id) => db.case_exports(&id).await,
+            Work::SaveDeliveryCopy { export_id, path } => db
+                .save_delivery_copy(v, &export_id, &path, now)
+                .await
+                .map(Report::Id),
+            Work::CancelUnsentHandoff {
+                comm_id,
+                reason,
+                uncertain,
+            } => db
+                .cancel_handoff(&comm_id, &reason, uncertain, now)
+                .await
+                .map(|_| Report::Done),
+            Work::ListCases { filter, cursor } => db.list_cases(&filter, &cursor).await,
+            Work::ListCaseLetters { matter_id, cursor } => {
+                db.case_letters(&matter_id, &cursor, now).await
+            }
+            Work::ListReviews {
+                matter_id,
+                bucket,
+                cursor,
+            } => db.list_reviews(&matter_id, &bucket, &cursor).await,
+            Work::PreviewImportDir(sub) => db.preview_dir(v, &sub),
+            Work::ExportRegister {
+                filter,
+                format,
+                redact,
+            } => db.export_register(v, &filter, &format, redact, now).await,
+            Work::ListProposals { matter_id, cursor } => db.proposals(&matter_id, &cursor).await,
             Work::Desk => db.desk(enabled).await.map(Report::Desk),
-            Work::Case(id) => db.dossier(&id, now).await.map(Report::Case),
+            Work::Case(id) => db.dossier(&id, now).await.map(Box::new).map(Report::Case),
             Work::Inbox { filter, cursor } => db.inbox(&filter, &cursor, now).await,
             Work::Action { .. } | Work::Triage { .. } | Work::Proposal { .. } => {
                 db.change(&arg, now).await
@@ -112,6 +249,7 @@ impl Engine {
                         .map_err(map_storage)?
                         .card
                         .target
+                    && target.target_type == "reply"
                 {
                     let report = self.check_one(&target.source, false).await?;
                     if !matches!(report, Report::Done) {
@@ -133,7 +271,7 @@ impl Engine {
                 }
                 let target = p.card.target.ok_or(Fault::Input)?;
                 let client = if api {
-                    if !enabled {
+                    if !enabled || target.target_type != "reply" || p.copy.is_some() {
                         return Err(Fault::Input);
                     }
                     let (_, account) = db.source(&target.source, now).await.map_err(map_storage)?;
@@ -173,9 +311,11 @@ impl Engine {
                         });
                     }
                 };
-                let report = self.check_one(&target.source, false).await?;
-                if !matches!(report, Report::Done) {
-                    return Ok(report);
+                if target.target_type == "reply" {
+                    let report = self.check_one(&target.source, false).await?;
+                    if !matches!(report, Report::Done) {
+                        return Ok(report);
+                    }
                 }
                 let delivery = db
                     .enqueue_delivery(v, &id, api, receipt, clock.unix_ms())
@@ -270,7 +410,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let engine = Arc::get_mut(&mut d.engine).unwrap();
+        let engine = &mut d.engine;
         engine
             .local(Request::DiscoverScopes(String::new()))
             .await
@@ -302,10 +442,17 @@ mod tests {
         };
         let Report::Id(matter) = engine
             .work(Work::Triage {
+                matter_id: None,
                 source: source.clone(),
                 choice: "create".into(),
                 title: "合成".into(),
                 changes: Changes {
+                    category: None,
+                    risk_level: None,
+                    requester: None,
+                    counterparty: None,
+                    new_deadlines: None,
+                    new_actions: None,
                     progress: String::new(),
                     next: String::new(),
                 },
@@ -317,6 +464,8 @@ mod tests {
         };
         let Report::Id(id) = engine
             .work(Work::Draft(Draft {
+                local: None,
+                copy: None,
                 matter,
                 target: source,
                 body: "待交付".into(),
@@ -348,7 +497,7 @@ mod tests {
             Err(Fault::Input)
         );
         for cancel in [true, false] {
-            engine.services.auth = Arc::new(Refuse(cancel));
+            Arc::get_mut(engine).unwrap().services.auth = Arc::new(Refuse(cancel));
             let before = engine.db.verify_audit_ledger().await.unwrap().checked;
             assert_eq!(
                 engine

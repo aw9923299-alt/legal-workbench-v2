@@ -52,8 +52,8 @@ pub(crate) async fn resolve(
         linked,
         true,
     )?;
-    let entries=sqlx::query("SELECT attachment_id AS key,filename AS name,0 AS doc,analysis_authorized,auth_version,excerpt,blob_hash FROM message_attachments WHERE identity_id=?1 AND message_id=?2 AND revision=?3
- UNION ALL SELECT d.document_id,title,1,analysis_authorized,auth_version,substr(b.body,1,2048),r.content_hash FROM cloud_documents d JOIN cloud_document_revisions r USING(identity_id,message_id,revision,document_id) JOIN content_blobs b ON b.sha256=r.content_hash WHERE identity_id=?1 AND message_id=?2 AND revision=?3 AND r.source_revision=d.current_revision ORDER BY doc,key")
+    let entries=sqlx::query("SELECT attachment_id AS key,filename AS name,0 AS doc,analysis_authorized,auth_version,CASE WHEN download_state='ready' THEN excerpt END excerpt,blob_hash FROM message_attachments WHERE identity_id=?1 AND message_id=?2 AND revision=?3
+ UNION ALL SELECT d.document_id,title,1,analysis_authorized,auth_version,b.body,r.content_hash FROM cloud_documents d JOIN cloud_document_revisions r USING(identity_id,message_id,revision,document_id) JOIN content_blobs b ON b.sha256=r.content_hash WHERE identity_id=?1 AND message_id=?2 AND revision=?3 AND r.source_revision=d.current_revision ORDER BY doc,key")
  .bind(&id).bind(&s.message).bind(s.revision).fetch_all(&mut *c).await?;
     let mut materials = vec![];
     for r in entries {
@@ -108,19 +108,22 @@ impl Store {
         Ok(page.finish(items, |v| v.source.message.clone()))
     }
     pub async fn link_matter(&self, s: &SourceRef, matter: &str, now: i64) -> Result<()> {
+        self.link_case(s, matter, None, now).await
+    }
+    pub async fn link_case(
+        &self,
+        s: &SourceRef,
+        matter: &str,
+        explicit: Option<&str>,
+        now: i64,
+    ) -> Result<()> {
         if matter.trim().is_empty() || matter.len() > 256 {
             return Err(Error::Input);
         }
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
         let item = resolve(&mut tx, s, None).await?;
-        let id = hex::encode(sha256(matter.as_bytes()));
-        sqlx::query(
-            "INSERT OR IGNORE INTO legal_matters(id,owner,state,version,title) VALUES(?,'self','open',1,?)",
-        )
-        .bind(&id).bind(matter)
-        .execute(&mut *tx)
-        .await?;
+        let id = super::cases::resolve(&mut tx, matter, explicit, "feishu", now).await?;
         sqlx::query("INSERT OR IGNORE INTO evidence_links VALUES(?,?,?,?,'matter')")
             .bind(item.identity)
             .bind(&s.message)
@@ -172,21 +175,181 @@ impl Store {
 #[derive(Default)]
 pub(crate) struct Snapshot {
     pub context: Vec<Value>,
+    pub coverage: Vec<lw_kernel::Coverage>,
+    pub facts: std::collections::BTreeSet<String>,
+    pub overflow: bool,
+    size: usize,
     pub excluded: Vec<String>,
     pub names: Vec<String>,
     pub revisions: Vec<MessageRevision>,
     pub hashes: Vec<Hash>,
     pub binding: Option<(Vec<u8>, u64, u64)>,
 }
+// Keep a bounded prefix for inspection. An overflow always invalidates the ticket for execution.
+impl Snapshot {
+    fn document(
+        &mut self,
+        sel: &Selection,
+        key: String,
+        name: String,
+        parts: Vec<String>,
+        mut meta: Value,
+        reason: &str,
+    ) -> Result<()> {
+        let parent_key = meta
+            .get("source")
+            .map(|s| serde_json::from_value::<SourceRef>(s.clone()))
+            .transpose()?
+            .map(|source| serde_json::to_vec(&source))
+            .transpose()?
+            .map(|s| hex::encode(sha256(&s)));
+        let total = parts.len() as u32;
+        if self.coverage.iter().any(|c| c.key == key) {
+            return Err(Error::Input);
+        }
+        let chosen: Vec<_> = sel
+            .ranges
+            .iter()
+            .flatten()
+            .filter(|r| r.key == key)
+            .collect();
+        let mut cause = reason.to_owned();
+        if chosen.iter().any(|r| r.omit) {
+            if chosen.len() != 1 {
+                return Err(Error::Input);
+            }
+            cause = "本次排除".into()
+        }
+        let mut ranges = vec![];
+        if cause.is_empty() {
+            if chosen.is_empty() {
+                ranges.push((1, total))
+            } else {
+                for r in chosen {
+                    if r.start == 0
+                        || r.end < r.start
+                        || r.end > total
+                        || ranges.last().is_some_and(|&(_, end)| end >= r.start)
+                    {
+                        return Err(Error::Input);
+                    }
+                    ranges.push((r.start, r.end));
+                }
+            }
+        }
+        let mut segments = vec![];
+        let mut actual: Vec<(u32, u32)> = vec![];
+        if cause.is_empty() {
+            for ordinal in ranges.iter().flat_map(|&(a, b)| a..=b) {
+                let body = &parts[(ordinal - 1) as usize];
+                let fact = format!("fact:{}:{}", key, ordinal);
+                let part = json!({"ordinal":ordinal,"body":body,"fact_id":fact});
+                let bytes = serde_json::to_vec(&part)?.len();
+                if self.size + bytes > 512 * 1024 {
+                    self.overflow = true;
+                    cause = "超出单次预算，请指定段落范围或分批".into();
+                    break;
+                }
+                self.size += bytes;
+                self.facts.insert(fact);
+                if let Some((_, end)) = actual.last_mut()
+                    && *end + 1 == ordinal
+                {
+                    *end = ordinal
+                } else {
+                    actual.push((ordinal, ordinal))
+                }
+                segments.push(part);
+            }
+        }
+        let included = segments.len() as u32;
+        if !cause.is_empty() {
+            self.excluded.push(format!("{name} · {cause}"))
+        }
+        if included > 0 {
+            meta["segments"] = json!(segments);
+            meta["key"] = json!(key);
+            meta["name"] = json!(name);
+            meta["total"] = json!(total);
+            self.context.push(meta);
+            self.names.push(name.clone());
+        }
+        self.coverage.push(lw_kernel::Coverage {
+            key,
+            parent_key,
+            name,
+            message: None,
+            summary: String::new(),
+            total,
+            included,
+            start: actual.first().map_or(0, |r| r.0),
+            end: actual.last().map_or(0, |r| r.1),
+            ranges: Some(actual),
+            excluded: cause,
+        });
+        Ok(())
+    }
+}
+pub(super) fn split_document(raw: &str) -> Vec<String> {
+    let mut out = vec![];
+    for line in raw.split('\n') {
+        let mut chars = line.chars().peekable();
+        if chars.peek().is_none() {
+            out.push(String::new())
+        }
+        while chars.peek().is_some() {
+            out.push(chars.by_ref().take(1024).collect())
+        }
+    }
+    out
+}
+impl Store {
+    pub async fn authorize_case_file(
+        &self,
+        id: &str,
+        file: &str,
+        version: u32,
+        allow: bool,
+        now: i64,
+    ) -> Result<()> {
+        let mut w = self.writer.lock().await;
+        let mut t = w.begin().await?;
+        let n=sqlx::query("UPDATE case_files SET analysis_authorized=?,auth_version=auth_version+1 WHERE matter_id=? AND file_id=? AND auth_version=? AND analysis_authorized<>? AND EXISTS(SELECT 1 FROM legal_matters WHERE id=? AND owner='self' AND state='open')").bind(allow).bind(id).bind(file).bind(version).bind(allow).bind(id).execute(&mut *t).await?;
+        super::work::require(n.rows_affected() == 1)?;
+        ledger::append(
+            &mut t,
+            now,
+            "case.authorize",
+            sha256(&serde_json::to_vec(&(id, file, version, allow))?),
+        )
+        .await?;
+        t.commit().await?;
+        Ok(())
+    }
+}
 pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> Result<Snapshot> {
     let mut result = Snapshot::default();
-    let matter = hex::encode(sha256(selection.question.matter.as_bytes()));
+    let matter = super::cases::lookup(
+        c,
+        &selection.question.matter,
+        selection.matter_id.as_deref(),
+    )
+    .await?
+    .unwrap_or_default();
     if selection.messages.len() > 24 || selection.references.len() > 8 {
         return Err(Error::Input);
     }
-    for s in &selection.messages {
+    if selection.case_files.iter().flatten().count() > 24
+        || selection.ranges.iter().flatten().count() > 600
+    {
+        return Err(Error::Input);
+    }
+    for (i, s) in selection.messages.iter().enumerate() {
+        if selection.messages[..i].contains(s) {
+            return Err(Error::Input);
+        }
         let m = resolve(c, s, Some(&matter)).await?;
-        let b = (m.identity, m.generation as u64, m.fence as u64);
+        let b = (m.identity.clone(), m.generation as u64, m.fence as u64);
         if result.binding.as_ref().is_some_and(|old| old != &b) || !Policy::safe_text(&m.body) {
             return Err(Error::Denied);
         }
@@ -196,34 +359,80 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
             revision: s.revision.into(),
             hash: sha256(m.body.as_bytes()),
         });
-        result.context.push(json!({"message":s,"body":m.body,"scope_fence":m.scope_fence,"generation":m.generation,"fence":m.fence}));
+        let key = hex::encode(sha256(&serde_json::to_vec(s)?));
+        let fact = format!("fact:{key}:1");
+        result.facts.insert(fact.clone());
+        result.coverage.push(lw_kernel::Coverage {
+            key: key.clone(),
+            parent_key: None,
+            name:sqlx::query_scalar("SELECT coalesce(nullif(display_name,''),'飞书会话') FROM sync_scopes WHERE scope_id=? AND identity_id=?").bind(&s.scope).bind(m.identity).fetch_one(&mut *c).await?,
+            message: Some(s.clone()),ranges:None,
+            summary: m.body.chars().take(120).collect(),
+            total: 1,
+            included: 1,
+            start: 1,
+            end: 1,
+            excluded: String::new(),
+        });
+        result.size += m.body.len();
+        result.context.push(json!({"message":s,"key":key,"fact_id":fact,"body":m.body,"scope_fence":m.scope_fence,"generation":m.generation,"fence":m.fence}));
         for (file, excerpt, hash) in m.materials {
-            if !Policy::safe_text(&file.name) {
-                result.excluded.push("敏感文件名已拦截".into());
-                continue;
-            }
-            if !file.available {
-                result
-                    .excluded
-                    .push(format!("{} · 未下载或无法提取", file.name));
-                continue;
-            }
-            if check(true, true, true, false, true, file.authorized).is_err() {
-                result.excluded.push(format!("{} · 未逐件授权", file.name));
-                continue;
-            }
-            let raw = excerpt.ok_or(Error::Denied)?;
-            if !Policy::safe_text(&raw) {
-                result.excluded.push(format!("{} · 疑似凭证", file.name));
-                continue;
-            }
+            let key = hex::encode(sha256(&serde_json::to_vec(&(s, &file.id, file.document))?));
+            let raw = excerpt.unwrap_or_default();
+            let reason = if !file.available {
+                "未下载或无法提取"
+            } else if !file.authorized {
+                "未逐件授权"
+            } else if !Policy::safe_text(&file.name) || !Policy::safe_text(&raw) {
+                "疑似凭证"
+            } else {
+                ""
+            };
+            let parts = if raw.is_empty() {
+                vec![]
+            } else {
+                split_document(&raw)
+            };
             let h: Hash = hash
-                .ok_or(Error::Denied)?
+                .unwrap_or_else(|| vec![0; 32])
                 .try_into()
                 .map_err(|_| Error::Invalid)?;
-            result.hashes.push(h);
-            result.names.push(file.name.clone());
-            result.context.push(json!({"source":s,"material":file.id,"name":file.name,"doc":file.document,"auth_version":file.version,"digest":hex::encode(h),"excerpt":raw}))
+            result.document(selection,key,file.name,parts,json!({"source":s,"material":file.id,"doc":file.document,"auth_version":file.version,"digest":hex::encode(h)}),reason)?;
+            if result.coverage.last().is_some_and(|r| r.included > 0) {
+                result.hashes.push(h)
+            }
+        }
+    }
+    for f in selection.case_files.iter().flatten() {
+        let (name,hash):(String,Vec<u8>)=sqlx::query_as("SELECT filename,blob_hash FROM case_files WHERE file_id=? AND matter_id=? AND version_no=? AND auth_version=? AND analysis_authorized=1").bind(&f.file_id).bind(&matter).bind(f.version).bind(f.auth_version).fetch_optional(&mut *c).await?.ok_or(Error::Denied)?;
+        let parts: Vec<String> =
+            sqlx::query_scalar("SELECT body FROM case_segments WHERE file_id=? ORDER BY ordinal")
+                .bind(&f.file_id)
+                .fetch_all(&mut *c)
+                .await?;
+        if !Policy::safe_text(&name) || parts.iter().any(|p| !Policy::safe_text(p)) {
+            return Err(Error::Denied);
+        }
+        let h: Hash = hash.try_into().map_err(|_| Error::Invalid)?;
+        result.document(
+            selection,
+            f.file_id.clone(),
+            format!("{} · V{}", name, f.version),
+            parts,
+            json!({"file":f,"digest":hex::encode(h)}),
+            "",
+        )?;
+        if result.coverage.last().is_some_and(|r| r.included > 0) {
+            result.hashes.push(h)
+        }
+    }
+    for r in selection.ranges.iter().flatten() {
+        if !result
+            .coverage
+            .iter()
+            .any(|x| x.message.is_none() && r.key == x.key)
+        {
+            return Err(Error::Input);
         }
     }
     for k in &selection.references {

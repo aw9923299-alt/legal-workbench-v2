@@ -36,12 +36,12 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     let (tmp, s) = db().await;
     s.health().await.unwrap();
     let tables: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_chunks_fts%'",
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_chunks_fts%' AND name NOT LIKE 'matter_fts%' AND name NOT LIKE 'case_file_chunks%'",
     )
     .fetch_one(&s.readers)
     .await
     .unwrap();
-    assert_eq!(tables, 46);
+    assert_eq!(tables, 55);
     assert!(
         sqlx::query("INSERT INTO jobs(id,kind,idempotency_key,available_at,attempt,state) VALUES('x','verify_ledger','x',0,0,'requested')")
             .execute(&s.readers)
@@ -74,7 +74,7 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     drop(w);
     drop(s);
     let s = Store::open(&tmp.path().join("db"), 102).await.unwrap();
-    assert_eq!(s.verify_ledger().await.unwrap().checked, 5);
+    assert_eq!(s.verify_ledger().await.unwrap().checked, i64::from(SCHEMA));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs")
             .fetch_one(&s.readers)
@@ -127,7 +127,7 @@ async fn disconnect_fences_late_refresh_and_reconnect_preserves_identity() {
     assert_eq!(
         s.verify_ledger().await.unwrap(),
         Ledger {
-            checked: 9,
+            checked: i64::from(SCHEMA) + 4,
             first_invalid: None
         }
     );
@@ -180,7 +180,10 @@ async fn only_current_unexpired_owner_can_commit_the_frozen_input() {
     assert!(s.complete(&new, [3; 32], 11).await.is_err());
     s.complete(&new, [0; 32], 11).await.unwrap();
     assert!(s.complete(&new, [0; 32], 12).await.is_err());
-    assert_eq!(s.verify_ledger().await.unwrap().checked, 8);
+    assert_eq!(
+        s.verify_ledger().await.unwrap().checked,
+        i64::from(SCHEMA) + 3
+    );
 }
 #[tokio::test]
 async fn trigger_and_hash_chain_detect_edit_gap_and_tail_loss() {
@@ -196,7 +199,7 @@ async fn trigger_and_hash_chain_detect_edit_gap_and_tail_loss() {
         let (_tmp, s) = db().await;
         let mut w = s.writer.lock().await;
         let mut tx = w.begin().await.unwrap();
-        for t in 5..=258 {
+        for t in i64::from(SCHEMA)..=258 {
             ledger::append(&mut tx, t, "test", [1; 32]).await.unwrap()
         }
         tx.commit().await.unwrap();

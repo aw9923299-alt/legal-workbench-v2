@@ -47,10 +47,10 @@ async fn local_rpc_permissions_singleton_bad_frames_and_disconnect() {
         call(&home, Request::Vault),
         call(&home, Request::Ledger)
     );
-    assert!(matches!(health,Ok(Response::Health(h)) if h.wal && h.schema==5));
+    assert!(matches!(health,Ok(Response::Health(h)) if h.wal && h.schema==lw_storage::SCHEMA));
     assert!(matches!(vault,Ok(Response::Vault(v)) if v.cas && v.archive && v.workspace));
     assert!(
-        matches!(ledger,Ok(Response::Ledger(l)) if l.checked=="5" && l.first_invalid.is_none())
+        matches!(ledger,Ok(Response::Ledger(l)) if l.checked==lw_storage::SCHEMA.to_string() && l.first_invalid.is_none())
     );
     fs::set_permissions(&sock, fs::Permissions::from_mode(0o666)).unwrap();
     assert_eq!(call(&home, Request::Health).await, Err(Fault::Denied));

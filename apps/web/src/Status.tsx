@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Spin, Tag } from 'antd';
+import {fmt} from './Desktop'
 import { Workbench } from './Workbench';
-import { commands, type Fault } from './bindings';
+import { commands, type Fault as ApiFault } from './bindings';
 
 async function inspect() {
   const [health, vault, ledger] = await Promise.all([
     commands.health(), commands.vault(), commands.ledger(),
   ]);
-  return { health, vault, ledger, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) };
+  return { health, vault, ledger, time: fmt(Date.now()) };
 }
 type State = { kind: 'loading' } | { kind: 'error', fault: Fault } |
   ({ kind: 'ready' } & Awaited<ReturnType<typeof inspect>>);
@@ -32,7 +33,7 @@ export const messages: Record<Fault, string> = {
   denied: '没有访问权限。请核对当前 macOS 用户和引擎目录权限。',
   unavailable: '无法连接本机引擎。请启动本机引擎，并在桌面应用中重试。',
   protocol: '客户端与引擎的协议不兼容。请检查两者版本。',
-  timeout: '本机检查超时，请稍后重试。',
+  ticket_expired:'清单已过期或已使用，请重新预览后确认。',timeout: '核对或分析超时，已保留输入。请检查结果后重新预览。',
   storage: '存储检查失败。请保留现有数据，检查磁盘和数据库状态。',
 };
 
@@ -68,8 +69,15 @@ export function Status() {
     });
     return () => { current = false; };
   }, [attempt]);
+  useEffect(()=>{
+    const lost=(e:Event)=>setState({kind:'error',fault:(e as CustomEvent<'denied'|'unavailable'>).detail})
+    window.addEventListener('engine-disconnect',lost)
+    return ()=>window.removeEventListener('engine-disconnect',lost)
+  },[])
   const reset=()=>{setState({kind:'loading'});setAttempt(v=>v+1)};
-  if(state.kind==='ready')return <Workbench live={state.health.live_runtime} status={<><Results state={state}/><Button onClick={reset}>重新检查</Button></>} disconnect={fault=>setState({kind:'error',fault})} messages={messages}/>;
+  if(state.kind==='ready')return <Workbench invalid={state.ledger.first_invalid} live={state.health.live_runtime} status={<><Results state={state}/><Button onClick={reset}>重新检查</Button></>} disconnect={fault=>setState({kind:'error',fault})} messages={messages}/>;
   return <main><h1>法务工作台</h1>{state.kind==='loading'?<div className="loading"><Spin/> 正在检查本机引擎和账本…</div>:
     <><Alert type="error" showIcon message={messages[state.fault]}/><Button onClick={reset}>重新连接</Button></>}</main>
 }
+
+type Fault=Extract<ApiFault,string>

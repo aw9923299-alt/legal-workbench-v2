@@ -1,6 +1,10 @@
 # RFC-001　单机法务引擎架构
 
-> M4 当前约束见 [ADR-004](ADR-004-m4-redline-backup-checkpoints.md)、[收官验收](M4-verification.md) 与 [发布及恢复手册](M4-release-runbook.md)。数据库为 v5，增加原生 Word 红线副本、认证加密备份、恢复演练及签名检查点。决策 4A 仅提供 Dropzone 批量迁入，不实现 PostgreSQL 全量迁库。下文涉及旧库迁移的历史计划由此取代。
+> M5 Phase B 当前约束见 [ADR-006](ADR-006-m5b-efficiency-and-ui-polish.md) 和 [M5B 离线验收](M5B-verification.md)。数据库 v13，增加按原件暂存、逐段比稿、离线受理、异步分析、续审、六域搜索与脱敏汇报。
+>
+> M5 Phase A 历史基线见 [ADR-005](ADR-005-m5-workbench-v1-readiness.md) 和 [M5 离线验收与手验清单](M5-verification.md)。数据库 v10。单机工作台支持多渠道人工受理、私有案卷、送审覆盖核对、独立硬期限、红线交付和可回查台账。真实外部接入仍按场景单独验收。
+>
+> M4 历史基线见 [ADR-004](ADR-004-m4-redline-backup-checkpoints.md)、[收官验收](M4-verification.md) 与 [发布及恢复手册](M4-release-runbook.md)。数据库为 v5，增加原生 Word 红线副本、认证加密备份、恢复演练及签名检查点。决策 4A 仅提供 Dropzone 批量迁入，不实现 PostgreSQL 全量迁库。下文涉及旧库迁移的历史计划由此取代。
 >
 > M3 历史基线见 [ADR-003](ADR-003-m3-dispatch-ocr-workbench.md)、[M3 验收](M3-verification.md) 与 [隔离联调手册](M3-staging-runbook.md)。该阶段数据库为 v4，新增办件、复核、双轨交付和 PDFKit / Vision 原页核验。
 >

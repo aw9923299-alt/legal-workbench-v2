@@ -16,6 +16,8 @@ pub async fn simulate(db: &Store, v: &Vault, root: &Path, c: &Virtual, seed: u64
         .export_docx_redline(
             v,
             RedlinePlan {
+                matter_id: None,
+                confirmed: None,
                 version_id: version.meta.version_id,
                 edits,
             },

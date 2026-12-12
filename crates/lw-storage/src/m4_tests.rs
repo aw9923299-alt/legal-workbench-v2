@@ -21,7 +21,7 @@ async fn pending_proofs_survive_offline_volume_crash_and_tampering() -> Result<(
     let ext = d.path().join("proofs");
     let offline = d.path().join("unmounted");
     let first = db.create_ledger_checkpoint(&ext, &signer, 1).await?;
-    assert_eq!(first.latest_seq, "5");
+    assert_eq!(first.latest_seq, SCHEMA.to_string());
     let pin = sqlx::query("UPDATE engine_identity SET db_id=randomblob(32)")
         .execute(&mut *db.writer.lock().await)
         .await;
@@ -39,7 +39,7 @@ async fn pending_proofs_survive_offline_volume_crash_and_tampering() -> Result<(
         ledger::append(&mut *db.writer.lock().await, 5 + i as i64, action, [1; 32]).await?;
     }
     assert!(db.retry_checkpoints(&signer).await.is_err());
-    assert_eq!(db.verify_ledger().await?.checked, 9);
+    assert_eq!(db.verify_ledger().await?.checked, i64::from(SCHEMA) + 4);
     drop(db);
     fs::rename(offline, &ext)?;
     let db = Store::open(&path, 2).await?;
@@ -50,10 +50,10 @@ async fn pending_proofs_survive_offline_volume_crash_and_tampering() -> Result<(
             .is_err()
     );
     db.retry_checkpoints(&signer).await?;
-    let last = ext.join(format!("{:020}.json", 9));
+    let last = ext.join(format!("{:020}.json", SCHEMA + 4));
     assert_eq!(last.metadata()?.mode() & 0o777, 0o444);
     let b = fs::read(&last)?;
-    sqlx::query("UPDATE ledger_checkpoints SET published=0,checkpoint_hash=NULL,signed_json=NULL WHERE seq=9").execute(&mut *db.writer.lock().await).await?;
+    sqlx::query("UPDATE ledger_checkpoints SET published=0,checkpoint_hash=NULL,signed_json=NULL WHERE seq=?").bind(SCHEMA+4).execute(&mut *db.writer.lock().await).await?;
     db.retry_checkpoints(&signer).await?;
     assert_eq!(fs::read(&last)?, b);
     let verified = db.verify_ledger_against_checkpoints(&ext).await?;
@@ -89,6 +89,8 @@ async fn verified_pair_replays_and_corrupt_cas_aborts_backup() -> Result<()> {
         .export_docx_redline(
             &v,
             RedlinePlan {
+                matter_id: None,
+                confirmed: None,
                 version_id: version.meta.version_id,
                 edits,
             },

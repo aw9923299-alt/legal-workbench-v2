@@ -30,6 +30,7 @@ impl fmt::Debug for NonEmptyText {
 pub enum DispatchTarget {
     ReplyToMessage(NonEmptyText),
     OpenId(NonEmptyText),
+    Manual(NonEmptyText),
 }
 use crate::AuthorityPool;
 #[derive(Clone, Serialize, serde::Deserialize)]

@@ -7,8 +7,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	work: (arg: Work_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Report_Serialize>("work", { arg }, options),
+	chooseFile: (options?: InvokeOptions) => __TAURI_INVOKE<[string, string] | null>("choose_file", undefined, options),
+	saveDeliveryCopy: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_delivery_copy", { id, name }, options),
+	revealCopy: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_copy", { id }, options),
+	droppedFile: (options?: InvokeOptions) => __TAURI_INVOKE<[string, string] | null>("dropped_file", undefined, options),
 	findDocxParagraphs: (arg: ParagraphQuery, options?: InvokeOptions) => __TAURI_INVOKE<ParagraphHit[]>("find_docx_paragraphs", { arg }, options),
-	exportDocxRedline: (arg: RedlinePlan, options?: InvokeOptions) => __TAURI_INVOKE<RedlineResult>("export_docx_redline", { arg }, options),
+	exportDocxRedline: (arg: RedlinePlan_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<RedlineResult>("export_docx_redline", { arg }, options),
 	createEncryptedBackup: (arg: BackupInput, options?: InvokeOptions) => __TAURI_INVOKE<BackupRecord_Serialize>("create_encrypted_backup", { arg }, options),
 	verifyEncryptedBackup: (arg: BackupInput, options?: InvokeOptions) => __TAURI_INVOKE<DrillReport>("verify_encrypted_backup", { arg }, options),
 	listBackupRecords: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRecord_Serialize[]>("list_backup_records", undefined, options),
@@ -18,11 +22,12 @@ export const commands = {
 	vault: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus>("vault", undefined, options),
 	ledger: (options?: InvokeOptions) => __TAURI_INVOKE<LedgerStatus_Serialize>("ledger", undefined, options),
 	importDropzoneFile: (filename: string, options?: InvokeOptions) => __TAURI_INVOKE<Change_Serialize>("import_dropzone_file", { filename }, options),
-	listKnowledgeVersions: (page: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Version_Serialize>>("list_knowledge_versions", { page }, options),
+	listKnowledgeVersions: (page: KnowledgeQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgeList_Serialize>("list_knowledge_versions", { page }, options),
+	importDir: (sub: string, options?: InvokeOptions) => __TAURI_INVOKE<BatchItem_Serialize[]>("import_dir", { sub }, options),
 	updateKnowledgeMetadata: (metadata: Metadata_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Change_Serialize>("update_knowledge_metadata", { metadata }, options),
 	searchKnowledge: (search: Search_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Matches_Serialize>("search_knowledge", { search }, options),
-	runLocalOpinion: (question: Question, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("run_local_opinion", { question }, options),
-	getOpinionDetail: (artifactId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("get_opinion_detail", { artifactId }, options),
+	runLocalOpinion: (question: Question, options?: InvokeOptions) => __TAURI_INVOKE<Detail_Serialize>("run_local_opinion", { question }, options),
+	getOpinionDetail: (artifactId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail_Serialize>("get_opinion_detail", { artifactId }, options),
 	getCitationExcerpt: (artifactId: string, chunkId: string, options?: InvokeOptions) => __TAURI_INVOKE<Excerpt_Serialize>("get_citation_excerpt", { artifactId, chunkId }, options),
 	feishuStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Accounts>("feishu_status", undefined, options),
 	startOauth: (options?: InvokeOptions) => __TAURI_INVOKE<OAuthStart>("start_oauth", undefined, options),
@@ -36,11 +41,11 @@ export const commands = {
 	cleanCache: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clean_cache", { arg }, options),
 	listMessages: (arg: Inbox_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Message>>("list_messages", { arg }, options),
 	authorizeMaterial: (arg: Authorization, options?: InvokeOptions) => __TAURI_INVOKE<number>("authorize_material", { arg }, options),
-	linkMatter: (arg: Link, options?: InvokeOptions) => __TAURI_INVOKE<number>("link_matter", { arg }, options),
+	linkMatter: (arg: Link_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("link_matter", { arg }, options),
 	listDeadlines: (arg: Page_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PageResult_Serialize<Deadline_Serialize>>("list_deadlines", { arg }, options),
 	ackDeadline: (arg: Ack, options?: InvokeOptions) => __TAURI_INVOKE<number>("ack_deadline", { arg }, options),
-	previewCodexManifest: (arg: Selection, options?: InvokeOptions) => __TAURI_INVOKE<Preview>("preview_codex_manifest", { arg }, options),
-	confirmOpinion: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<Detail>("confirm_opinion", { arg }, options),
+	previewCodexManifest: (arg: Selection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Preview_Serialize>("preview_codex_manifest", { arg }, options),
+	confirmOpinion: (arg: string, options?: InvokeOptions) => __TAURI_INVOKE<AnalysisStarted>("confirm_opinion", { arg }, options),
 };
 
 /** Built-in Tauri events */
@@ -98,12 +103,57 @@ export type Ack = {
 	revision: number,
 };
 
-export type ActionItem = {
+export type ActionItem = ActionItem_Serialize | ActionItem_Deserialize;
+
+export type ActionItem_Deserialize = {
 	id: string,
+	planned_at?: string | null,
 	label: string,
 	state: string,
 	priority: number,
 	requires: string[],
+};
+
+export type ActionItem_Serialize = {
+	id: string,
+	planned_at: string | null,
+	label: string,
+	state: string,
+	priority: number,
+	requires: string[],
+};
+
+export type AnalysisJob = AnalysisJob_Serialize | AnalysisJob_Deserialize;
+
+export type AnalysisJob_Deserialize = {
+	job_id: string,
+	run_id: string,
+	stage: string,
+	stage_label: string,
+	error_message: string,
+	started_at: string,
+	finished_at?: string | null,
+	matter_id: string,
+	title: string,
+	package_id?: string | null,
+};
+
+export type AnalysisJob_Serialize = {
+	job_id: string,
+	run_id: string,
+	stage: string,
+	stage_label: string,
+	error_message: string,
+	started_at: string,
+	finished_at: string | null,
+	matter_id: string,
+	title: string,
+	package_id: string | null,
+};
+
+export type AnalysisStarted = {
+	job_id: string,
+	run_id: string,
 };
 
 export type Approval = {
@@ -119,6 +169,16 @@ export type Authorization = {
 	source: SourceRef,
 	material: Material,
 	allow: boolean,
+};
+
+export type AuthorizationLink = {
+	subject: string,
+	licensor: string,
+	licensee: string,
+	scope: string,
+	evidence: string,
+	gap: string,
+	source_refs: string[],
 };
 
 export type BackupInput = {
@@ -146,6 +206,20 @@ export type BackupRecord_Serialize = {
 	verified_at_ms: string | null,
 	objects: number,
 	head_seq: string,
+};
+
+export type BatchItem = BatchItem_Serialize | BatchItem_Deserialize;
+
+export type BatchItem_Deserialize = {
+	filename: string,
+	version_id?: string | null,
+	error?: string | null,
+};
+
+export type BatchItem_Serialize = {
+	filename: string,
+	version_id: string | null,
+	error: string | null,
 };
 
 export type BoxRect = {
@@ -194,8 +268,82 @@ export type Card_Serialize = {
 
 export type Case = Case_Serialize | Case_Deserialize;
 
+export type CaseExport = CaseExport_Serialize | CaseExport_Deserialize;
+
+export type CaseExport_Deserialize = {
+	export_id: string,
+	name: string,
+	hash: string,
+	saved: boolean,
+	skipped: number,
+	applied: number,
+	case_file_id?: string | null,
+};
+
+export type CaseExport_Serialize = {
+	export_id: string,
+	name: string,
+	hash: string,
+	saved: boolean,
+	skipped: number,
+	applied: number,
+	case_file_id: string | null,
+};
+
+export type CaseFile = CaseFile_Serialize | CaseFile_Deserialize;
+
+export type CaseFile_Deserialize = {
+	file_id: string,
+	series_id: string,
+	version_no: number,
+	filename: string,
+	blob_hash: string,
+	parser_kind: string,
+	page_count?: number | null,
+	segment_count: number,
+	analysis_authorized: boolean,
+	auth_version: number,
+	created_at: string,
+};
+
+export type CaseFile_Serialize = {
+	file_id: string,
+	series_id: string,
+	version_no: number,
+	filename: string,
+	blob_hash: string,
+	parser_kind: string,
+	page_count: number | null,
+	segment_count: number,
+	analysis_authorized: boolean,
+	auth_version: number,
+	created_at: string,
+};
+
+export type CaseFilter = {
+	query: string,
+	category: string,
+	risk: string,
+	state: string,
+	start: string,
+	end: string,
+};
+
+export type CaseInfo = {
+	title: string,
+	source_channel: string,
+	requester: string,
+	counterparty: string,
+	category: string,
+	risk_level: string,
+	summary: string,
+};
+
 export type Case_Deserialize = {
 	id: string,
+	info: CaseInfo,
+	intake_at?: string | null,
+	updated_at?: string | null,
 	title: string,
 	version: number,
 	state: string,
@@ -206,6 +354,9 @@ export type Case_Deserialize = {
 
 export type Case_Serialize = {
 	id: string,
+	info: CaseInfo,
+	intake_at: string | null,
+	updated_at: string | null,
 	title: string,
 	version: number,
 	state: string,
@@ -228,9 +379,28 @@ export type Change_Serialize = {
 	impacted: Impact[],
 };
 
-export type Changes = {
+export type Changes = Changes_Serialize | Changes_Deserialize;
+
+export type Changes_Deserialize = {
 	progress: string,
 	next: string,
+	category?: string | null,
+	risk_level?: string | null,
+	requester?: string | null,
+	counterparty?: string | null,
+	new_actions?: string[] | null,
+	new_deadlines?: DeadlinePatch[] | null,
+};
+
+export type Changes_Serialize = {
+	progress: string,
+	next: string,
+	category?: string,
+	risk_level?: string,
+	requester?: string,
+	counterparty?: string,
+	new_actions?: string[],
+	new_deadlines?: DeadlinePatch[],
 };
 
 export type Citation = {
@@ -249,9 +419,66 @@ export type Claim = {
 	source_refs: string[],
 };
 
+export type ClaimEvidence = {
+	claim: string,
+	evidence: string,
+	purpose: string,
+	gap: string,
+	source_refs: string[],
+};
+
+export type ClauseEditProposal = {
+	clause_path: string,
+	quote_excerpt: string,
+	suggested_text: string,
+	risk_level: string,
+	rationale: string,
+	negotiation_floor: string,
+	operation: EditKind,
+	source_refs: string[],
+};
+
+export type Coverage = Coverage_Serialize | Coverage_Deserialize;
+
+export type Coverage_Deserialize = {
+	ranges?: ([number, number])[] | null,
+	key: string,
+	parent_key?: string | null,
+	name: string,
+	message?: SourceRef | null,
+	summary: string,
+	total: number,
+	included: number,
+	start: number,
+	end: number,
+	excluded: string,
+};
+
+export type Coverage_Serialize = {
+	ranges: ([number, number])[] | null,
+	key: string,
+	parent_key: string | null,
+	name: string,
+	message: SourceRef | null,
+	summary: string,
+	total: number,
+	included: number,
+	start: number,
+	end: number,
+	excluded: string,
+};
+
 export type Deadline = Deadline_Serialize | Deadline_Deserialize;
 
+export type DeadlinePatch = {
+	title: string,
+	due: string,
+};
+
 export type Deadline_Deserialize = {
+	case_title: string,
+	title: string,
+	legacy_ack: boolean,
 	id: string,
 	matter: string,
 	revision: number,
@@ -263,6 +490,9 @@ export type Deadline_Deserialize = {
 };
 
 export type Deadline_Serialize = {
+	case_title: string,
+	title: string,
+	legacy_ack: boolean,
 	id: string,
 	matter: string,
 	revision: number,
@@ -273,32 +503,103 @@ export type Deadline_Serialize = {
 	acked: boolean,
 };
 
+export type DeliveryCopy = {
+	export_id: string,
+	hash: string,
+};
+
 export type Desk = Desk_Serialize | Desk_Deserialize;
 
 export type Desk_Deserialize = {
 	cases: Case_Deserialize[],
 	reviews: Card_Deserialize[],
-	proposals: Proposal[],
+	proposals: Proposal_Deserialize[],
 	api: boolean,
+	inbox_counts: ([string, number])[],
+	review_counts: ([string, number])[],
 };
 
 export type Desk_Serialize = {
 	cases: Case_Serialize[],
 	reviews: Card_Serialize[],
-	proposals: Proposal[],
+	proposals: Proposal_Serialize[],
 	api: boolean,
+	inbox_counts: ([string, number])[],
+	review_counts: ([string, number])[],
 };
 
-export type Detail = {
+export type Detail = Detail_Serialize | Detail_Deserialize;
+
+export type Detail_Deserialize = {
+	coverage?: Coverage_Deserialize[] | null,
 	artifact_id: string,
 	package_id: string,
 	run_id: string,
 	question: Question,
-	opinion: Opinion,
+	opinion: Opinion_Deserialize,
 	citations: Citation[],
 	archive_hash: string,
 	archived: boolean,
 	replayed: boolean,
+};
+
+export type Detail_Serialize = {
+	coverage: Coverage_Serialize[] | null,
+	artifact_id: string,
+	package_id: string,
+	run_id: string,
+	question: Question,
+	opinion: Opinion_Serialize,
+	citations: Citation[],
+	archive_hash: string,
+	archived: boolean,
+	replayed: boolean,
+};
+
+export type DiffLine = DiffLine_Serialize | DiffLine_Deserialize;
+
+export type DiffLine_Deserialize = {
+	kind: string,
+	path: string,
+	old?: number | null,
+	new?: number | null,
+	before: string,
+	after: string,
+	prefix: string,
+	suffix: string,
+};
+
+export type DiffLine_Serialize = {
+	kind: string,
+	path: string,
+	old: number | null,
+	new: number | null,
+	before: string,
+	after: string,
+	prefix: string,
+	suffix: string,
+};
+
+export type DiffPage = DiffPage_Serialize | DiffPage_Deserialize;
+
+export type DiffPage_Deserialize = {
+	rows: DiffLine_Deserialize[],
+	counts: ([string, number])[],
+	next?: number | null,
+};
+
+export type DiffPage_Serialize = {
+	rows: DiffLine_Serialize[],
+	counts: ([string, number])[],
+	next: number | null,
+};
+
+export type DiffRequest = {
+	matter_id: string,
+	old_id: string,
+	new_id: string,
+	changes_only: boolean,
+	after: number,
 };
 
 export type DirectChat = {
@@ -307,19 +608,35 @@ export type DirectChat = {
 	name: string,
 };
 
+export type DisputeEvent = {
+	date: string,
+	event: string,
+	source_refs: string[],
+};
+
 export type Dossier = Dossier_Serialize | Dossier_Deserialize;
 
 export type Dossier_Deserialize = {
-	actions: ActionItem[],
+	item?: Case_Deserialize | null,
+	files: CaseFile_Deserialize[],
+	actions: ActionItem_Deserialize[],
 	letters: Letter_Deserialize[],
 };
 
 export type Dossier_Serialize = {
-	actions: ActionItem[],
+	item: Case_Serialize | null,
+	files: CaseFile_Serialize[],
+	actions: ActionItem_Serialize[],
 	letters: Letter_Serialize[],
 };
 
 export type Draft = Draft_Serialize | Draft_Deserialize;
+
+export type DraftKey = {
+	matter_id: string,
+	source_kind: string,
+	source_id: string,
+};
 
 export type Draft_Deserialize = {
 	matter: string,
@@ -327,6 +644,8 @@ export type Draft_Deserialize = {
 	body: string,
 	parent?: string | null,
 	previous?: string | null,
+	local?: ManualTarget | null,
+	copy?: DeliveryCopy | null,
 };
 
 export type Draft_Serialize = {
@@ -335,6 +654,8 @@ export type Draft_Serialize = {
 	body: string,
 	parent: string | null,
 	previous: string | null,
+	local?: ManualTarget,
+	copy?: DeliveryCopy,
 };
 
 export type DrillReport = {
@@ -377,7 +698,24 @@ export type Excerpt_Serialize = {
 	valid_until: string | null,
 };
 
-export type Fault = "rollback_detected" | "ledger_diverged" | "checkpoint_invalid" | "bad_backup" | "non_empty" | "protected" | "round_trip" | "auth_cancelled" | "auth_failed" | "spot_required" | "denied" | "unavailable" | "protocol" | "timeout" | "storage" | "input" | "conflict" | "encrypted" | "macro" | "limit" | "invalid_document" | "cassette_miss" | "no_evidence" | "ungrounded" | "runtime";
+export type Fault = "rollback_detected" | "ledger_diverged" | "checkpoint_invalid" | "bad_backup" | "non_empty" | "protected" | "round_trip" | "auth_cancelled" | "auth_failed" | "spot_required" | "denied" | "unavailable" | "protocol" | "timeout" | "ticket_expired" | "storage" | "input" | "conflict" | { ambiguous: ([string, string])[] } | "encrypted" | "macro" | "limit" | "invalid_document" | "cassette_miss" | "no_evidence" | "ungrounded" | "runtime";
+
+export type FilePick = {
+	file_id: string,
+	version: number,
+	auth_version: number,
+};
+
+export type GlobalHit = {
+	domain: string,
+	id: string,
+	matter: string,
+	label: string,
+	title: string,
+	snippet: string,
+	ordinal: number,
+	total: number,
+};
 
 export type Health = {
 	version: string,
@@ -434,6 +772,52 @@ export type Inbox_Serialize = {
 	page: Page_Serialize,
 };
 
+export type IntakePreview = {
+	ticket: string,
+	info: CaseInfo,
+	date: string,
+	attachments: string[],
+	notes: string[],
+};
+
+export type KnowledgeList = KnowledgeList_Serialize | KnowledgeList_Deserialize;
+
+export type KnowledgeList_Deserialize = {
+	items: Version_Deserialize[],
+	next_cursor?: string | null,
+	counts: ([string, number])[],
+};
+
+export type KnowledgeList_Serialize = {
+	items: Version_Serialize[],
+	next_cursor: string | null,
+	counts: ([string, number])[],
+};
+
+export type KnowledgeQuery = KnowledgeQuery_Serialize | KnowledgeQuery_Deserialize;
+
+export type KnowledgeQuery_Deserialize = {
+	cursor?: string | null,
+	limit: number,
+	group?: string | null,
+	pool?: AuthorityPool | null,
+};
+
+export type KnowledgeQuery_Serialize = {
+	cursor: string | null,
+	limit: number,
+	group: string | null,
+	pool: AuthorityPool | null,
+};
+
+export type LaborCheck = {
+	substantive: string,
+	procedural: string,
+	milestone: string,
+	gap: string,
+	source_refs: string[],
+};
+
 export type LedgerStatus = LedgerStatus_Serialize | LedgerStatus_Deserialize;
 
 export type LedgerStatus_Deserialize = {
@@ -466,9 +850,24 @@ export type Letter_Serialize = {
 	matter: string | null,
 };
 
-export type Link = {
+export type Link = Link_Serialize | Link_Deserialize;
+
+export type Link_Deserialize = {
+	matter_id?: string | null,
 	source: SourceRef,
 	matter: string,
+};
+
+export type Link_Serialize = {
+	matter_id: string | null,
+	source: SourceRef,
+	matter: string,
+};
+
+export type ManualTarget = {
+	channel: string,
+	name: string,
+	description: string,
 };
 
 export type Matches = Matches_Serialize | Matches_Deserialize;
@@ -532,11 +931,47 @@ export type Metadata_Serialize = {
 	verified_by: string | null,
 };
 
+export type Milestone = {
+	key: Ack,
+	title: string,
+	due: string,
+	status: string,
+	kind: string,
+	note: string,
+	evidence: string,
+	at: string,
+	active: boolean,
+};
+
 export type OAuthStart = {
 	url: string,
 };
 
-export type Opinion = {
+export type Opinion = Opinion_Serialize | Opinion_Deserialize;
+
+export type Opinion_Deserialize = {
+	clause_edit_proposals?: ClauseEditProposal[],
+	authorization_chain?: AuthorizationLink[],
+	labor_checks?: LaborCheck[],
+	timeline?: DisputeEvent[],
+	claim_map?: ClaimEvidence[],
+	facts: Claim[],
+	issues: Claim[],
+	formal_legal_basis: Claim[],
+	analysis: Claim[],
+	risks: Claim[],
+	recommended_actions: Claim[],
+	missing_information: string[],
+	confidence_percent: number,
+	specialist: Section[],
+};
+
+export type Opinion_Serialize = {
+	clause_edit_proposals?: ClauseEditProposal[],
+	authorization_chain?: AuthorizationLink[],
+	labor_checks?: LaborCheck[],
+	timeline?: DisputeEvent[],
+	claim_map?: ClaimEvidence[],
 	facts: Claim[],
 	issues: Claim[],
 	formal_legal_basis: Claim[],
@@ -551,6 +986,11 @@ export type Opinion = {
 export type Packet = Packet_Serialize | Packet_Deserialize;
 
 export type Packet_Deserialize = {
+	successor: boolean,
+	dispatched_at?: string | null,
+	auth_method?: string | null,
+	archive: boolean,
+	copy?: DeliveryCopy | null,
 	card: Card_Deserialize,
 	original: string,
 	body: string,
@@ -558,13 +998,18 @@ export type Packet_Deserialize = {
 	reason: string,
 	actor: string,
 	at: string,
-	source?: Detail | null,
+	source?: Detail_Deserialize | null,
 	valid: boolean,
 	old: boolean,
 	note: string,
 };
 
 export type Packet_Serialize = {
+	successor: boolean,
+	dispatched_at: string | null,
+	auth_method: string | null,
+	archive: boolean,
+	copy: DeliveryCopy | null,
 	card: Card_Serialize,
 	original: string,
 	body: string,
@@ -572,7 +1017,7 @@ export type Packet_Serialize = {
 	reason: string,
 	actor: string,
 	at: string,
-	source: Detail | null,
+	source: Detail_Serialize | null,
 	valid: boolean,
 	old: boolean,
 	note: string,
@@ -621,7 +1066,35 @@ export type ParagraphQuery = {
 	expected: string,
 };
 
-export type Preview = {
+export type PendingEdit = {
+	paragraph_index: number,
+	clause_path: string,
+	kind: EditKind,
+	expected: string,
+	replacement: string,
+	comment: string,
+	author: string,
+	utc: string,
+};
+
+export type Preview = Preview_Serialize | Preview_Deserialize;
+
+export type Preview_Deserialize = {
+	coverage: Coverage_Deserialize[],
+	blocked?: string | null,
+	ticket: string,
+	message_count: number,
+	files: string[],
+	versions: string[],
+	excluded: string[],
+	bytes: number,
+	tokens: number,
+	live: boolean,
+};
+
+export type Preview_Serialize = {
+	coverage: Coverage_Serialize[],
+	blocked: string | null,
 	ticket: string,
 	message_count: number,
 	files: string[],
@@ -640,10 +1113,20 @@ export type ProofReport = {
 	pending: number,
 };
 
-export type Proposal = {
+export type Proposal = Proposal_Serialize | Proposal_Deserialize;
+
+export type Proposal_Deserialize = {
 	id: string,
 	matter: string,
-	changes: Changes,
+	changes: Changes_Deserialize,
+	base: number,
+	version: number,
+};
+
+export type Proposal_Serialize = {
+	id: string,
+	matter: string,
+	changes: Changes_Serialize,
 	base: number,
 	version: number,
 };
@@ -665,6 +1148,12 @@ export type Recipient = {
 
 export type RecoveryPass = string;
 
+export type RedlineDraft = {
+	author: string,
+	edits: PendingEdit[],
+	updated_at: string,
+};
+
 export type RedlineEdit = {
 	paragraph_index: number,
 	clause_path: string,
@@ -676,12 +1165,24 @@ export type RedlineEdit = {
 	utc: string,
 };
 
-export type RedlinePlan = {
+export type RedlinePlan = RedlinePlan_Serialize | RedlinePlan_Deserialize;
+
+export type RedlinePlan_Deserialize = {
+	matter_id?: string | null,
+	confirmed?: number[] | null,
+	version_id: string,
+	edits: RedlineEdit[],
+};
+
+export type RedlinePlan_Serialize = {
+	matter_id: string | null,
+	confirmed: number[] | null,
 	version_id: string,
 	edits: RedlineEdit[],
 };
 
 export type RedlineResult = {
+	export_id: string,
 	display_name: string,
 	docx: string,
 	markdown: string,
@@ -690,23 +1191,64 @@ export type RedlineResult = {
 	skipped_edits: SkippedEdit[],
 };
 
+export type Register = {
+	handle: string,
+	hash: string,
+	total: number,
+	series: number,
+	rounds: number,
+	responded: number,
+	unanswered: number,
+	unknown: number,
+};
+
 export type Report = Report_Serialize | Report_Deserialize;
 
-export type Report_Deserialize = ({ desk: Desk_Deserialize }) & { case?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ case: Dossier_Deserialize }) & { desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ letter: Letter_Deserialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never } | ({ inbox: {
+export type Report_Deserialize = ({ global_results: GlobalHit[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ summary: SummaryReport }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; timeline?: never } | ({ original: string }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ intake: IntakePreview }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ opinion_jobs: AnalysisJob_Deserialize[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ retry_params: Selection_Deserialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ redline_draft: RedlineDraft | null }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ paragraphs: {
+	rows: SourceParagraph[],
+	total: number,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ diff: DiffPage_Deserialize }) & { case?: never; cases?: never; desk?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ proposals: {
+	items: Proposal_Deserialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ cases: {
+	items: Case_Deserialize[],
+	next: string,
+} }) & { case?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ reviews: {
+	items: Card_Deserialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; segments?: never; summary?: never; timeline?: never } | ({ letters: {
 	items: Letter_Deserialize[],
 	next: string,
-} }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ id: string }) & { case?: never; desk?: never; difference?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ packet: Packet_Deserialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never } | ({ page: PageImage | null }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never } | ({ impacts: Impact[] }) & { case?: never; desk?: never; difference?: never; id?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ matches: string[] }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never } | ({ difference: {
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ register: Register }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ directory: string[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ exports: CaseExport_Deserialize[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ timeline: Milestone[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never } | ({ desk: Desk_Deserialize }) & { case?: never; cases?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ segments: Segment[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; summary?: never; timeline?: never } | ({ case: Dossier_Deserialize }) & { cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ letter: Letter_Deserialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ inbox: {
+	items: Letter_Deserialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ id: string }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ packet: Packet_Deserialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ page: PageImage | null }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ impacts: Impact[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ matches: string[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ difference: {
 	before: string,
 	after: string,
-} }) & { case?: never; desk?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | "done";
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | "done";
 
-export type Report_Serialize = ({ desk: Desk_Serialize }) & { case?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ case: Dossier_Serialize }) & { desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ letter: Letter_Serialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never } | ({ inbox: {
+export type Report_Serialize = ({ global_results: GlobalHit[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ summary: SummaryReport }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; timeline?: never } | ({ original: string }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ intake: IntakePreview }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ opinion_jobs: AnalysisJob_Serialize[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ retry_params: Selection_Serialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ redline_draft: RedlineDraft | null }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ paragraphs: {
+	rows: SourceParagraph[],
+	total: number,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ diff: DiffPage_Serialize }) & { case?: never; cases?: never; desk?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ proposals: {
+	items: Proposal_Serialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ cases: {
+	items: Case_Serialize[],
+	next: string,
+} }) & { case?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ reviews: {
+	items: Card_Serialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; segments?: never; summary?: never; timeline?: never } | ({ letters: {
 	items: Letter_Serialize[],
 	next: string,
-} }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ id: string }) & { case?: never; desk?: never; difference?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ packet: Packet_Serialize }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never } | ({ page: PageImage | null }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never } | ({ impacts: Impact[] }) & { case?: never; desk?: never; difference?: never; id?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | ({ matches: string[] }) & { case?: never; desk?: never; difference?: never; id?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never } | ({ difference: {
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ register: Register }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ directory: string[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ exports: CaseExport_Serialize[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ timeline: Milestone[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never } | ({ desk: Desk_Serialize }) & { case?: never; cases?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ segments: Segment[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; summary?: never; timeline?: never } | ({ case: Dossier_Serialize }) & { cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ letter: Letter_Serialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ inbox: {
+	items: Letter_Serialize[],
+	next: string,
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ id: string }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ packet: Packet_Serialize }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ page: PageImage | null }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ impacts: Impact[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ matches: string[] }) & { case?: never; cases?: never; desk?: never; diff?: never; difference?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | ({ difference: {
 	before: string,
 	after: string,
-} }) & { case?: never; desk?: never; id?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never } | "done";
+} }) & { case?: never; cases?: never; desk?: never; diff?: never; directory?: never; exports?: never; global_results?: never; id?: never; impacts?: never; inbox?: never; intake?: never; letter?: never; letters?: never; matches?: never; opinion_jobs?: never; original?: never; packet?: never; page?: never; paragraphs?: never; proposals?: never; redline_draft?: never; register?: never; retry_params?: never; reviews?: never; segments?: never; summary?: never; timeline?: never } | "done";
 
 export type Role = "formal" | "reference";
 
@@ -755,7 +1297,31 @@ export type Section = {
 	items: Claim[],
 };
 
-export type Selection = {
+export type Segment = {
+	ordinal: number,
+	body: string,
+	locator: string,
+};
+
+export type Selection = Selection_Serialize | Selection_Deserialize;
+
+export type Selection_Deserialize = {
+	supersedes_package_id?: string | null,
+	ranges?: SourceRange[] | null,
+	case_files?: FilePick[] | null,
+	replace_ticket?: string | null,
+	matter_id?: string | null,
+	question: Question,
+	messages: SourceRef[],
+	references: string[],
+};
+
+export type Selection_Serialize = {
+	supersedes_package_id: string | null,
+	ranges: SourceRange[] | null,
+	case_files: FilePick[] | null,
+	replace_ticket: string | null,
+	matter_id: string | null,
 	question: Question,
 	messages: SourceRef[],
 	references: string[],
@@ -764,6 +1330,19 @@ export type Selection = {
 export type SkippedEdit = {
 	index: number,
 	reason: string,
+};
+
+export type SourceParagraph = {
+	index: number,
+	path: string,
+	text: string,
+};
+
+export type SourceRange = {
+	key: string,
+	start: number,
+	end: number,
+	omit: boolean,
 };
 
 export type SourceRef = {
@@ -778,6 +1357,23 @@ export type Span = {
 };
 
 export type Stage = "contract_review" | "dispute_complaint" | "ip_copyright" | "labor_employment" | "legal_consultation" | "legal_butler";
+
+export type SummaryReport = {
+	markdown: string,
+	handle: string,
+	hash: string,
+	intake: number,
+	closed: number,
+	active: number,
+	overdue: number,
+	soon: number,
+	series: number,
+	rounds: number,
+	exports: number,
+	responded: number,
+	unanswered: number,
+	unknown: number,
+};
 
 export type VaultStatus = {
 	cas: boolean,
@@ -825,81 +1421,283 @@ export type Version_Serialize = {
 
 export type Work = Work_Serialize | Work_Deserialize;
 
-export type Work_Deserialize = "desk" | ({ add_deadline: {
+export type Work_Deserialize = ({ global_search: {
+	query: string,
+	domain: string,
+	offset: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ search_original: {
+	domain: string,
+	id: string,
+	ordinal: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; snooze_deadline?: never; triage?: never } | ({ export_summary_report: {
+	start: string,
+	end: string,
+	redact: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ preview_intake: {
+	channel: string,
+	content: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ confirm_intake: {
+	ticket: string,
+	info: CaseInfo,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | "opinion_jobs" | ({ cancel_job: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ retry_params: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ redline_draft: {
+	key: DraftKey,
+	save?: RedlineDraft | null,
+	clear: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ redline_paragraphs: {
+	key: DraftKey,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ import_clause_edits: {
+	key: DraftKey,
+	artifact_id: string,
+	selected: number[],
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ diff_case_file_versions: DiffRequest }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_proposals: {
+	matter_id: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_cases: {
+	filter: CaseFilter,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_case_letters: {
+	matter_id: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_reviews: {
+	matter_id: string,
+	bucket: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ export_register: {
+	filter: CaseFilter,
+	format: string,
+	redact: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ preview_import_dir: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_case_exports: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ save_delivery_copy: {
+	export_id: string,
+	path: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ cancel_unsent_handoff: {
+	comm_id: string,
+	reason: string,
+	uncertain: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ register_deadline: {
+	matter_id: string,
 	title: string,
 	due: string,
-} }) & { action?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; bind?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ revise_deadline: {
+	key: Ack,
+	due: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ resolve_deadline: {
+	key: Ack,
+	status: string,
+	note: string,
+	evidence: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ snooze_deadline: {
+	key: Ack,
+	until: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; triage?: never } | ({ list_deadlines: {
+	matter_id: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case_disposition: {
+	matter_id: string,
+	version: number,
+	state: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | "desk" | ({ authorize_case_file: {
+	matter_id: string,
+	file_id: string,
+	version: number,
+	allow: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ inspect_manifest_source: {
+	ticket: string,
+	key: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ edit_case: {
+	matter_id: string,
+	version: number,
+	info: CaseInfo,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ attach_case_file: {
+	matter_id: string,
+	series_id?: string | null,
+	path: string,
+} }) & { action?: never; add_deadline?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case_segments: {
+	matter_id: string,
+	file_id: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ add_deadline: {
+	matter_id?: string | null,
+	title: string,
+	due: string,
+} }) & { action?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ inbox: {
 	filter: string,
 	cursor: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ triage: {
+	matter_id?: string | null,
 	source: SourceRef,
 	choice: string,
 	title: string,
-	changes: Changes,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+	changes: Changes_Deserialize,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never } | ({ proposal: {
 	id: string,
 	version: number,
 	choice: string,
-	changes: Changes,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+	changes: Changes_Deserialize,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ action: {
 	matter: string,
 	item: string,
 	op: string,
 	value: string,
-} }) & { add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Deserialize }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+} }) & { add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ draft: Draft_Deserialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ bind: {
 	source: SourceRef,
 	attachment: string,
 	filename: string,
-} }) & { action?: never; add_deadline?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ deliver: {
 	id: string,
 	api: boolean,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ confirm_manual_handoff: {
 	comm_id: string,
 	sent_at: string,
 	note: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ reconcile_unknown_communication: {
 	comm_id: string,
 	accepted: boolean,
 	note: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never };
 
-export type Work_Serialize = "desk" | ({ add_deadline: {
+export type Work_Serialize = ({ global_search: {
+	query: string,
+	domain: string,
+	offset: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ search_original: {
+	domain: string,
+	id: string,
+	ordinal: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; snooze_deadline?: never; triage?: never } | ({ export_summary_report: {
+	start: string,
+	end: string,
+	redact: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ preview_intake: {
+	channel: string,
+	content: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ confirm_intake: {
+	ticket: string,
+	info: CaseInfo,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | "opinion_jobs" | ({ cancel_job: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ retry_params: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ redline_draft: {
+	key: DraftKey,
+	save: RedlineDraft | null,
+	clear: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ redline_paragraphs: {
+	key: DraftKey,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ import_clause_edits: {
+	key: DraftKey,
+	artifact_id: string,
+	selected: number[],
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ diff_case_file_versions: DiffRequest }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_proposals: {
+	matter_id: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_cases: {
+	filter: CaseFilter,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_case_letters: {
+	matter_id: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_reviews: {
+	matter_id: string,
+	bucket: string,
+	cursor: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ export_register: {
+	filter: CaseFilter,
+	format: string,
+	redact: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ preview_import_dir: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ list_case_exports: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ save_delivery_copy: {
+	export_id: string,
+	path: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ cancel_unsent_handoff: {
+	comm_id: string,
+	reason: string,
+	uncertain: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ register_deadline: {
+	matter_id: string,
 	title: string,
 	due: string,
-} }) & { action?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; bind?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ inbox: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ revise_deadline: {
+	key: Ack,
+	due: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ resolve_deadline: {
+	key: Ack,
+	status: string,
+	note: string,
+	evidence: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ snooze_deadline: {
+	key: Ack,
+	until: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; triage?: never } | ({ list_deadlines: {
+	matter_id: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case_disposition: {
+	matter_id: string,
+	version: number,
+	state: string,
+	reason: string,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | "desk" | ({ authorize_case_file: {
+	matter_id: string,
+	file_id: string,
+	version: number,
+	allow: boolean,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ inspect_manifest_source: {
+	ticket: string,
+	key: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ create_local_case: CaseInfo }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ edit_case: {
+	matter_id: string,
+	version: number,
+	info: CaseInfo,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ attach_case_file: {
+	matter_id: string,
+	series_id: string | null,
+	path: string,
+} }) & { action?: never; add_deadline?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case_segments: {
+	matter_id: string,
+	file_id: string,
+	after: number,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ add_deadline: {
+	matter_id: string | null,
+	title: string,
+	due: string,
+} }) & { action?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ case: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ inbox: {
 	filter: string,
 	cursor: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ triage: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ triage: {
+	matter_id: string | null,
 	source: SourceRef,
 	choice: string,
 	title: string,
-	changes: Changes,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never } | ({ proposal: {
+	changes: Changes_Serialize,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never } | ({ proposal: {
 	id: string,
 	version: number,
 	choice: string,
-	changes: Changes,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ action: {
+	changes: Changes_Serialize,
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ action: {
 	matter: string,
 	item: string,
 	op: string,
 	value: string,
-} }) & { add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ draft: Draft_Serialize }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ bind: {
+} }) & { add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ draft: Draft_Serialize }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ review: Verdict }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ packet: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ check: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ letter: SourceRef }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ bind: {
 	source: SourceRef,
 	attachment: string,
 	filename: string,
-} }) & { action?: never; add_deadline?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ deliver: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ deliver: {
 	id: string,
 	api: boolean,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ confirm_manual_handoff: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ confirm_manual_handoff: {
 	comm_id: string,
 	sent_at: string,
 	note: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ reconcile_unknown_communication: {
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ reconcile_unknown_communication: {
 	comm_id: string,
 	accepted: boolean,
 	note: string,
-} }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; review?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; impacts?: never; inbox?: never; letter?: never; matches?: never; packet?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; bind?: never; case?: never; check?: never; confirm_manual_handoff?: never; deliver?: never; draft?: never; inbox?: never; letter?: never; matches?: never; packet?: never; page?: never; proposal?: never; reconcile_unknown_communication?: never; review?: never; triage?: never };
+} }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ matches: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ page: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; impacts?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never } | ({ impacts: string }) & { action?: never; add_deadline?: never; attach_case_file?: never; authorize_case_file?: never; bind?: never; cancel_job?: never; cancel_unsent_handoff?: never; case?: never; case_disposition?: never; case_segments?: never; check?: never; confirm_intake?: never; confirm_manual_handoff?: never; create_local_case?: never; deliver?: never; diff_case_file_versions?: never; draft?: never; edit_case?: never; export_register?: never; export_summary_report?: never; global_search?: never; import_clause_edits?: never; inbox?: never; inspect_manifest_source?: never; letter?: never; list_case_exports?: never; list_case_letters?: never; list_cases?: never; list_deadlines?: never; list_proposals?: never; list_reviews?: never; matches?: never; packet?: never; page?: never; preview_import_dir?: never; preview_intake?: never; proposal?: never; reconcile_unknown_communication?: never; redline_draft?: never; redline_paragraphs?: never; register_deadline?: never; resolve_deadline?: never; retry_params?: never; review?: never; revise_deadline?: never; save_delivery_copy?: never; search_original?: never; snooze_deadline?: never; triage?: never };
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

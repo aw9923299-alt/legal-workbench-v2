@@ -162,7 +162,7 @@ pub fn run(args: &[String]) -> Result<(), Fault> {
             engine.services.auth = Arc::new(Native);
             if cmd == "codex" {
                 configure_live(engine)?;
-                return runtime.block_on(codex(engine));
+                return runtime.block_on(codex(&daemon.engine));
             }
             engine.services.notifier = Box::new(Native);
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -223,7 +223,7 @@ pub fn run(args: &[String]) -> Result<(), Fault> {
     Ok(())
 }
 
-async fn codex(engine: &Engine) -> Result<(), Fault> {
+async fn codex(engine: &Arc<Engine>) -> Result<(), Fault> {
     let name = "01-合作与采购合同审查规范.md";
     let data = include_bytes!(
         "../../../fixtures/synthetic_corpus_v1/公司制度/01-合作与采购合同审查规范.md"
@@ -251,6 +251,11 @@ async fn codex(engine: &Engine) -> Result<(), Fault> {
     };
     let Response::Preview(preview) = engine
         .request(Request::PreviewCodexManifest(Selection {
+            supersedes_package_id: None,
+            ranges: None,
+            case_files: None,
+            replace_ticket: None,
+            matter_id: None,
             question,
             messages: vec![],
             references: vec![],
@@ -277,16 +282,27 @@ async fn codex(engine: &Engine) -> Result<(), Fault> {
     {
         return Err(Fault::Denied);
     }
-    let Response::Opinion(op) = engine
+    let Response::AnalysisStarted(job) = engine
         .request(Request::ConfirmOpinion(preview.ticket))
         .await?
     else {
         return Err(Fault::Protocol);
     };
-    println!(
-        "合成意见已生成，引用 {} 条，归档状态 {}",
-        op.citations.len(),
-        op.archived
-    );
-    Ok(())
+    for _ in 0..660 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let lw_kernel::Report::OpinionJobs(rows) =
+            engine.db.analysis_jobs().await.map_err(map_storage)?
+            && let Some(r) = rows
+                .iter()
+                .find(|r| r.job_id == job.job_id && r.finished_at.is_some())
+        {
+            println!("{}", r.stage_label);
+            return if r.stage == "succeeded" {
+                Ok(())
+            } else {
+                Err(Fault::Runtime)
+            };
+        }
+    }
+    Err(Fault::Timeout)
 }

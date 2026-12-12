@@ -32,7 +32,7 @@ async fn upgrade_keeps_m0_events_and_constraints() -> Result<()> {
     assert_eq!(
         db.verify_audit_ledger().await?,
         Ledger {
-            checked: 6,
+            checked: i64::from(SCHEMA) + 1,
             first_invalid: None
         }
     );
@@ -46,7 +46,7 @@ async fn upgrade_keeps_m0_events_and_constraints() -> Result<()> {
         sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&db.readers)
             .await?,
-        5
+        i64::from(SCHEMA)
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT action FROM audit_events ORDER BY seq")
@@ -60,6 +60,10 @@ async fn upgrade_keeps_m0_events_and_constraints() -> Result<()> {
             "schema.m3",
             "schema.m4"
         ]
+        .into_iter()
+        .map(str::to_string)
+        .chain((1..=M5.len()).map(|i| format!("schema.m5.{i}")))
+        .collect::<Vec<_>>()
     );
     let existing: Vec<(String, String)> = sqlx::query_as(schema).fetch_all(&db.readers).await?;
     assert!(originals.iter().all(|o| if o.0 == "check_final" {
@@ -86,7 +90,7 @@ async fn upgrade_keeps_m0_events_and_constraints() -> Result<()> {
             .verify_ledger()
             .await?
             .checked,
-        6
+        i64::from(SCHEMA) + 1
     );
     Ok(())
 }
@@ -362,7 +366,7 @@ async fn atomic_ingest_dedup_scope_expiry_and_budget_audit() -> Result<()> {
             0
         )
     }
-    assert_eq!(db.verify_ledger().await?.checked, 5);
+    assert_eq!(db.verify_ledger().await?.checked, i64::from(SCHEMA));
     sqlx::query("DROP TRIGGER simulate_failure")
         .execute(&mut *db.writer.lock().await)
         .await?;
@@ -491,7 +495,7 @@ async fn m0_m1_m2_preserves_real_rows_and_isolates_local_identity() -> Result<()
     assert_eq!(
         db.verify_audit_ledger().await?,
         Ledger {
-            checked: 6,
+            checked: i64::from(SCHEMA) + 1,
             first_invalid: None
         }
     );
@@ -524,7 +528,7 @@ async fn m0_m1_m2_preserves_real_rows_and_isolates_local_identity() -> Result<()
         sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&db.readers)
             .await?,
-        5
+        i64::from(SCHEMA)
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("PRAGMA foreign_keys")

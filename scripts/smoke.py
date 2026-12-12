@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = 13
 BIN = ROOT / "target/debug"
 
 
@@ -56,7 +57,7 @@ def preservation():
         p = start(env, sock, "--synthetic-pdf")
         try:
             cp = probe(env, 0, "checkpoint", "create", proofs)["proof"]
-            check(cp["latest_seq"] == "5", "first checkpoint")
+            check(cp["latest_seq"] == str(SCHEMA), "first checkpoint")
             import contextlib
             with contextlib.closing(sqlite3.connect(db)) as src, contextlib.closing(sqlite3.connect(old)) as dst:
                 src.backup(dst)
@@ -74,7 +75,7 @@ def preservation():
             batch = probe(env, 0, "kb", "import-dir", "制度")["batch"]
             check(len(batch) == 5 and sum(bool(item["version_id"]) for item in batch) == 3, batch)
             cp = probe(env, 0, "checkpoint", "create", proofs)["proof"]
-            check((cp["verified"], cp["latest_seq"]) == (2,"8"), cp)
+            check((cp["verified"], cp["latest_seq"]) == (2,str(SCHEMA+3)), cp)
             doctor = ("doctor", "--verify-ledger", "--checkpoint-dir", proofs)
             check(probe(env, 0, *doctor)["proof"]["verified"] == 2, "signature validation")
             frozen = base / "two-checkpoints"
@@ -86,7 +87,7 @@ def preservation():
             check(file.is_file() and file.read_bytes()[:5] == b"LWBK\x01", "backup missing")
             check(probe(env, 0, *doctor)["proof"]["verified"] == 3, "automatic checkpoint")
             drill = backup("verify", file)["drill"]
-            check(drill["objects"] == 4 and drill["head_seq"] == "8", drill)
+            check(drill["objects"] == 4 and drill["head_seq"] == str(SCHEMA+3), drill)
             target = base / "restore"
             check(backup("restore", file, "--target", target, "--clear-feishu-tokens")["drill"]["restored"], "restore")
             check((target / "engine.sqlite").exists() and not list((target / "vault/workspace/dropzone").iterdir()), "exclusions")
@@ -148,7 +149,7 @@ def main():
             health, vault = probe(env, 0, "status")
             check(health["health"]["wal"] and all(vault["vault"].values()), "startup check")
             result = probe(env, 0, "doctor", "--verify-ledger")
-            check(result["ledger"] == {"checked": "5", "first_invalid": None}, "genesis")
+            check(result["ledger"] == {"checked": str(SCHEMA), "first_invalid": None}, "genesis")
             if "--window" in sys.argv:
                 app = Path(sys.argv[sys.argv.index("--window") + 1])
                 subprocess.run([app, "--smoke-window"], env=env, check=True, timeout=45)

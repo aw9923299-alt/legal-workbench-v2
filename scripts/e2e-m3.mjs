@@ -38,7 +38,7 @@ page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
 try{
  await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:1429/')?r.continue():r.abort())
- await page.exposeFunction('ipc',async(cmd,p)=>uds(cmd,cmd==='get_citation_excerpt'?{artifact_id:p.artifactId,chunk_id:p.chunkId}:p?Object.values(p)[0]:undefined))
+ await page.exposeFunction('ipc',async(cmd,p)=>cmd==='dropped_file'?null:uds(cmd,cmd==='get_citation_excerpt'?{artifact_id:p.artifactId,chunk_id:p.chunkId}:p?Object.values(p)[0]:undefined))
  await page.addInitScript(()=>{
   window.__TAURI_INTERNALS__={invoke:(cmd,p)=>window.ipc(cmd,p)}
   window.count={clicks:0,pages:0}
@@ -65,7 +65,7 @@ try{
  const shot=async key=>{
   await page.waitForTimeout(380)
   const layout=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.ant-modal-content,.ant-drawer-body')].every(el=>el.scrollWidth<=el.clientWidth+1))
-  await page.screenshot({path:'artifacts/ui-upgrade/after/'+(m4?'m4':'m3')+'/'+key+'-'+width+'.png',fullPage:true})
+  await page.screenshot({path:'artifacts/ui-upgrade/after/m5b/'+(m4?'m4':'m3')+'/'+key+'-'+width+'.png',fullPage:true})
   assert(layout,'overflow '+key)
  }
  const nav=async label=>{
@@ -152,6 +152,7 @@ try{
   const proofs=cli('doctor','--verify-ledger','--checkpoint-dir',process.env.LW_PROOF_TEST).proof
   assert.equal(proofs.verified,3)
   await nav('事项')
+  await click('已补齐 · 审核验收单')
   await click('导出 Word 红线稿')
   await input('法务作者','合成法务')
   await input('原文片段','全部价款')
@@ -187,16 +188,17 @@ try{
   await find('已核验 5 个检查点').waitFor()
   await shot('proof')
   await input('恢复口令','disposable-value')
-  await page.evaluate(()=>{window.__TAURI_INTERNALS__.invoke=()=>Promise.reject('denied')})
+  await page.evaluate(()=>{const invoke=window.__TAURI_INTERNALS__.invoke;window.__TAURI_INTERNALS__.invoke=(cmd,p)=>cmd==='list_backup_records'?Promise.reject('denied'):invoke(cmd,p)})
   await click('查看记录')
   await page.getByText(/没有访问权限/).waitFor()
   assert.equal(await page.getByLabel('恢复口令').count(),0)
   await page.reload()
-  await nav('复核与交付')
+  await nav('事项')
+  await click('已补齐 · 审核验收单')
   await click('导出 Word 红线稿')
   await input('法务作者','仅供断连检查')
-  await input('原文片段','责任上限')
-  await page.evaluate(()=>{window.__TAURI_INTERNALS__.invoke=()=>Promise.reject('unavailable')})
+  await page.getByLabel('原文片段').first().fill('责任上限')
+  await page.evaluate(()=>{const invoke=window.__TAURI_INTERNALS__.invoke;window.__TAURI_INTERNALS__.invoke=(cmd,p)=>cmd==='find_docx_paragraphs'?Promise.reject('unavailable'):invoke(cmd,p)})
   await click('定位原文')
   await page.getByText(/无法连接本机引擎/).waitFor()
   assert.equal(await page.getByLabel('法务作者').count(),0)

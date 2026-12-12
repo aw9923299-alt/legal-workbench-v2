@@ -1,9 +1,23 @@
 //! The daemon is the sole process allowed to construct a Store.
 mod access;
+mod cases;
+const M5: &[&str] = &[
+    include_str!("../migrations/0006_m5_local_cases_and_files.sql"),
+    include_str!("../migrations/0007_m5_manifest_coverage_and_consistency.sql"),
+    include_str!("../migrations/0008_m5_deadlines_and_case_lifecycle.sql"),
+    include_str!("../migrations/0009_m5_deliverables_and_handoff.sql"),
+    include_str!("../migrations/0010_m5_search_pagination_and_register.sql"),
+    include_str!("../migrations/0011_m5b_redline_drafts_diff_and_structured_advice.sql"),
+    include_str!("../migrations/0012_m5b_fast_intake_async_jobs_and_continuations.sql"),
+    include_str!("../migrations/0013_m5b_global_search_and_reporting.sql"),
+];
+pub const SCHEMA: u32 = 5 + M5.len() as u32;
 mod backup;
 mod checkpoint;
 mod dispatch;
+mod global;
 mod redline;
+mod register;
 mod work;
 pub use dispatch::Dispatch;
 mod deadlines;
@@ -57,6 +71,8 @@ pub enum Error {
     Crypto(#[from] lw_crypto::CryptoError),
     #[error("state or owner changed")]
     Conflict,
+    #[error("choose a case by id")]
+    Ambiguous(Vec<(String, String)>),
     #[error("parse failure: {0}")]
     Parse(#[from] lw_parser::ParseError),
     #[error("unverified citation")]
@@ -84,6 +100,9 @@ pub struct Store {
 }
 impl Store {
     pub async fn open(path: &Path, now: i64) -> Result<Self> {
+        Self::open_through(path, now, SCHEMA).await
+    }
+    async fn open_through(path: &Path, now: i64, target: u32) -> Result<Self> {
         let f = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -131,7 +150,7 @@ impl Store {
                 .await?;
             }
             1 => (),
-            2..=5 => (),
+            n if (2..=i64::from(SCHEMA)).contains(&n) => (),
             _ => return Err(Error::Invalid),
         }
         if sqlx::query_scalar::<_, i64>("PRAGMA user_version")
@@ -192,6 +211,34 @@ impl Store {
             }
         }
         m4.commit().await?;
+        for (i, sql) in M5.iter().take((target - 5) as usize).enumerate() {
+            let mut tx = writer.begin_with("BEGIN IMMEDIATE").await?;
+            let v = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+                .fetch_one(&mut *tx)
+                .await?;
+            if v == 5 + i as i64 {
+                sqlx::raw_sql(sql).execute(&mut *tx).await?;
+                if sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .is_some()
+                    || sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+                        .fetch_one(&mut *tx)
+                        .await?
+                        != v + 1
+                {
+                    return Err(Error::Invalid);
+                }
+                ledger::append(
+                    &mut tx,
+                    now,
+                    &format!("schema.m5.{}", i + 1),
+                    lw_kernel::sha256(sql.as_bytes()),
+                )
+                .await?;
+            }
+            tx.commit().await?;
+        }
         let readers = SqlitePoolOptions::new()
             .after_connect(|conn, _| Box::pin(zh::register(conn)))
             .max_connections(3)
@@ -205,16 +252,19 @@ impl Store {
             writer: Mutex::new(writer),
             readers,
         };
-        db.health().await?;
+        db.check_schema(target).await?;
         Ok(db)
     }
     pub async fn verify_audit_ledger(&self) -> Result<Ledger> {
         self.verify_ledger().await
     }
     pub async fn health(&self) -> Result<()> {
+        self.check_schema(SCHEMA).await
+    }
+    async fn check_schema(&self, target: u32) -> Result<()> {
         let (mode,version,ro):(String,i64,i64)=sqlx::query_as("SELECT journal_mode,user_version,query_only FROM pragma_journal_mode,pragma_user_version,pragma_query_only")
             .fetch_one(&self.readers).await?;
-        if mode != "wal" || version != 5 || ro != 1 {
+        if mode != "wal" || version != i64::from(target) || ro != 1 {
             return Err(Error::Invalid);
         }
         Ok(())
@@ -259,3 +309,6 @@ async fn upgrade(writer: &mut SqliteConnection, now: i64) -> Result<()> {
 
 #[cfg(test)]
 mod m4_tests;
+
+#[cfg(test)]
+mod m5_tests;

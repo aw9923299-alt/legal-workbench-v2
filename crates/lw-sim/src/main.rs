@@ -2,6 +2,7 @@
 //! may run concurrently, but a scenario always has one ordered event queue.
 mod m3;
 mod m4;
+mod m5;
 use lw_crypto::TokenCipher;
 use lw_integrations::{Fake, sample, sync};
 use lw_kernel::*;
@@ -56,6 +57,7 @@ fn first() -> Page {
 }
 async fn scenario(seed: u64) -> Result<()> {
     m3::simulate(seed).await?;
+    m5::pages(seed).await?;
     let c = Virtual(
         Arc::new(AtomicI64::new(1797000000000)),
         Arc::new(AtomicU64::new(seed)),
@@ -274,6 +276,11 @@ async fn scenario(seed: u64) -> Result<()> {
     };
     db.link_matter(&m.source, &q.matter, now()).await?;
     let mut sel = Selection {
+        supersedes_package_id: None,
+        ranges: None,
+        case_files: None,
+        replace_ticket: None,
+        matter_id: None,
         question: q.clone(),
         messages: vec![m.source.clone()],
         references: vec![],
@@ -455,7 +462,7 @@ async fn scenario(seed: u64) -> Result<()> {
         now(),
     )
     .await?;
-    assert!(!db.deadlines(&first(), &cal, now()).await?.items[0].overdue);
+    assert!(db.deadlines(&first(), &cal, now()).await?.items[0].overdue);
     assert_eq!(db.verify_audit_ledger().await?.first_invalid, None);
     Ok(())
 }
@@ -475,7 +482,7 @@ async fn run(start: u64, n: u64) {
         .await;
     println!(
         "seeds={n} first={start} passed={n} invariants={} deadlines={} elapsed_ms={}",
-        14 * n,
+        22 * n,
         2001 * n,
         t.elapsed().as_millis()
     );

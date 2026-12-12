@@ -140,6 +140,23 @@ async fn all_five_cassettes_strict_miss_and_roundtrip() {
         ("06", Stage::LegalConsultation, "对外承诺"),
     ] {
         c.import(i).await;
+        let old = c
+            .store
+            .prepare_opinion(
+                Question {
+                    matter: "合成演示".into(),
+                    stage: s,
+                    question: t.into(),
+                },
+                lw_runtime::historical_replay_pins(s),
+                true,
+                NOW,
+            )
+            .await
+            .unwrap();
+        let previous = replay(&old).await;
+        assert!(previous.clause_edit_proposals.is_empty());
+        previous.validate(s, old.sources()).unwrap();
         let p = c.prepare(s, t).await;
         let o = replay(&p).await;
         let ids = o.validate(s, p.sources()).unwrap();
@@ -541,6 +558,7 @@ async fn long_paragraph_keeps_chunk_hash_and_translates_relative_highlights() {
     m.verified_by = Some("合成".into());
     c.store.update_knowledge_metadata(&m, NOW).await.unwrap();
     let p = c.prepare(Stage::ContractReview, "竞业限制").await;
+    o.clause_edit_proposals.clear();
     let h = &p.sources()[0];
     for g in [
         &mut o.facts,

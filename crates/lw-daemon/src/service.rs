@@ -29,8 +29,10 @@ pub(super) struct Services {
     pub notifier: Box<dyn DeadlineNotifier>,
     fast: Semaphore,
     sync: Semaphore,
-    exec: Semaphore,
-    tickets: Mutex<HashMap<String, (i64, Prepared)>>,
+    exec: Arc<Semaphore>,
+    pub cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    intake: Mutex<HashMap<String, (i64, lw_parser::intake::Intake)>>,
+    pub(super) tickets: Mutex<HashMap<String, (i64, Prepared)>>,
 }
 impl Services {
     pub fn new(keys: Keys) -> Self {
@@ -46,7 +48,9 @@ impl Services {
             notifier: Box::<RecordingNotifier>::default(),
             fast: Semaphore::new(2),
             sync: Semaphore::new(2),
-            exec: Semaphore::new(1),
+            exec: Arc::new(Semaphore::new(1)),
+            cancels: Mutex::default(),
+            intake: Mutex::default(),
             tickets: Mutex::default(),
         }
     }
@@ -200,13 +204,17 @@ impl Engine {
             return Err(Fault::Denied);
         }
         self.check_sources(&selection.messages).await?;
-        let pins = lw_runtime::pins(selection.question.stage);
+        let pins = if self.live.is_some() {
+            lw_runtime::live_pins(selection.question.stage)
+        } else {
+            lw_runtime::pins(selection.question.stage)
+        };
         self.db
             .preview_codex_manifest(selection, pins, self.live.is_some(), self.clock.unix_ms())
             .await
             .map_err(map_storage)
     }
-    pub(super) async fn local(&self, r: Request) -> Reply {
+    pub(super) async fn local(self: &Arc<Self>, r: Request) -> Reply {
         let s = &self.services;
         let now = self.clock.unix_ms();
         match r {
@@ -306,7 +314,7 @@ impl Engine {
                 .map(Response::Messages),
             Request::LinkMatter(arg) => self
                 .db
-                .link_matter(&arg.source, &arg.matter, now)
+                .link_case(&arg.source, &arg.matter, arg.matter_id.as_deref(), now)
                 .await
                 .map(|_| Response::Done(1)),
             Request::AuthorizeMaterial(arg) => self
@@ -321,7 +329,11 @@ impl Engine {
                 .map(Response::Deadlines),
             Request::AckDeadline(a) => self.db.ack(&a, now).await.map(|_| Response::Done(1)),
             Request::PreviewCodexManifest(selection) => {
+                if let Some(old) = &selection.replace_ticket {
+                    s.tickets.lock().await.remove(old);
+                }
                 let (p, mut summary) = self.prepare(selection).await?;
+                let now = self.clock.unix_ms();
                 let mut tickets = s.tickets.lock().await;
                 tickets.retain(|_, (until, _)| *until > now);
                 summary.ticket = hex::encode(self.nonce::<32>()?);
@@ -337,11 +349,11 @@ impl Engine {
                     .lock()
                     .await
                     .remove(&ticket)
-                    .ok_or(Fault::Denied)?;
+                    .ok_or(Fault::TicketExpired)?;
                 if expiry <= now {
-                    return Err(Fault::Denied);
+                    return Err(Fault::TicketExpired);
                 }
-                return self.confirm(p).await;
+                return self.launch_analysis(p).await;
             }
             _ => return Err(Fault::Protocol),
         }
@@ -487,5 +499,118 @@ impl Engine {
                 });
             }
         }
+    }
+}
+
+impl Engine {
+    pub(super) async fn preview_intake(
+        &self,
+        channel: &str,
+        content: String,
+    ) -> Result<lw_kernel::Report, Fault> {
+        let vault = self.vault.clone();
+        let raw = match channel {
+            "wechat" => lw_parser::intake::wechat(&content).map_err(|_| Fault::Input)?,
+            "email" => tokio::task::spawn_blocking(move || vault.read_mail(Path::new(&content)))
+                .await
+                .map_err(|_| Fault::Input)?
+                .map_err(map_storage)?,
+            _ => return Err(Fault::Input),
+        };
+        let ticket = hex::encode(self.nonce::<32>()?);
+        let preview = lw_kernel::IntakePreview {
+            ticket: ticket.clone(),
+            info: raw.info.clone(),
+            date: raw.date.clone(),
+            attachments: raw.files.iter().map(|v| v.0.clone()).collect(),
+            notes: raw.notes.clone(),
+        };
+        let mut tickets = self.services.intake.lock().await;
+        let now = self.clock.unix_ms();
+        tickets.retain(|_, (until, _)| *until > now);
+        if tickets.len() >= 4 {
+            let id = tickets.iter().min_by_key(|(_, v)| v.0).unwrap().0.clone();
+            tickets.remove(&id);
+        }
+        tickets.insert(ticket, (now + 600000, raw));
+        Ok(lw_kernel::Report::Intake(preview))
+    }
+    pub(super) async fn accept_intake(
+        &self,
+        ticket: String,
+        info: lw_kernel::CaseInfo,
+    ) -> Result<lw_kernel::Report, Fault> {
+        let (expiry, raw) = self
+            .services
+            .intake
+            .lock()
+            .await
+            .remove(&ticket)
+            .ok_or(Fault::TicketExpired)?;
+        let now = self.clock.unix_ms();
+        if expiry <= now {
+            return Err(Fault::TicketExpired);
+        }
+        self.db
+            .accept_intake(&self.vault, raw, &info, Arc::new(lw_macos::Native), now)
+            .await
+            .map_err(map_storage)
+    }
+    async fn launch_analysis(self: &Arc<Self>, p: Prepared) -> Reply {
+        self.check_sources(p.messages()).await?;
+        let permit = self
+            .services
+            .exec
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Fault::Conflict)?;
+        self.db
+            .validate_prepared(&p, self.clock.unix_ms())
+            .await
+            .map_err(map_storage)?;
+        let p = p.confirm().map_err(map_storage)?;
+        let id = format!("codex-{}", hex::encode(self.nonce::<16>()?));
+        let nonce = self.nonce()?;
+        let job = self
+            .request_job(JobKind::CodexOpinion, &id, "", "codex_exec")
+            .await?;
+        let lease = match self
+            .db
+            .begin_tracked(&p, nonce, self.clock.unix_ms(), Some(&id))
+            .await
+        {
+            Ok(l) => l,
+            Err(e) => return self.end(job, Err(map_storage(e))).await,
+        };
+        let (signal, rx) = tokio::sync::watch::channel(false);
+        self.services
+            .cancels
+            .lock()
+            .await
+            .insert(id.clone(), signal);
+        let started = rpc::AnalysisStarted {
+            job_id: id.clone(),
+            run_id: lease.run_id().into(),
+        };
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let result = engine.execute_opinion(&p, &lease, rx, true).await;
+            if let Err(e) = &result {
+                let _ = engine.db.fail(&lease, engine.clock.unix_ms()).await;
+                let _ = engine
+                    .db
+                    .analysis_stage(
+                        lease.run_id(),
+                        "failed",
+                        &e.to_string(),
+                        engine.clock.unix_ms(),
+                    )
+                    .await;
+            }
+            let _ = engine.end(job, result).await;
+            engine.services.cancels.lock().await.remove(&id);
+        });
+        Ok(Response::AnalysisStarted(started))
     }
 }

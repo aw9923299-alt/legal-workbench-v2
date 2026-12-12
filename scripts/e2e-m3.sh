@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export CARGO_NET_OFFLINE=true npm_config_offline=true
 export PW_BIN="${PW_BIN:-$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell}"
 test -x "$PW_BIN"
-mkdir -p "artifacts/ui-upgrade/after/${LW_SUITE:-m3}"
+mkdir -p "artifacts/ui-upgrade/after/m5b/${LW_SUITE:-m3}"
 cargo build --locked --offline -p lw-daemon --example offline -p lw-cli --bins
 python3 -m http.server 1429 -b 127.0.0.1 -d apps/web/dist >.local/e2e-server.log 2>&1 &
 web=$!

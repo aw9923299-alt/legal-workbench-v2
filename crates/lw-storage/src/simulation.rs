@@ -77,3 +77,63 @@ impl Store {
 }
 
 mod m4;
+
+impl Store {
+    pub async fn sim_search_fences(&self, revoke: bool, at: i64) -> Result<()> {
+        let mut w = self.writer.lock().await;
+        let mut tx = w.begin().await?;
+        if revoke {
+            sqlx::query("UPDATE identities SET state='revoked',revocation_fence=revocation_fence+1 WHERE open_id='bulk'").execute(&mut *tx).await?;
+        } else {
+            sqlx::query("UPDATE messages SET recalled_at=? WHERE message_id='stress001'")
+                .bind(at)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO message_tombstones SELECT identity_id,message_id,?,'sim' FROM messages WHERE message_id='stress002'").bind(at).execute(&mut *tx).await?;
+            sqlx::query("UPDATE knowledge_versions SET restricted=1 WHERE id='bulk061'")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE legal_matters SET owner='other' WHERE id='bulk001'")
+                .execute(&mut *tx)
+                .await?;
+        }
+        super::ledger::append(
+            &mut tx,
+            at,
+            "simulation.hide",
+            lw_kernel::sha256(&[revoke as u8]),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn sim_m5_load(&self, v: &super::Vault, at: i64) -> Result<()> {
+        use lw_kernel::{BlobStore, sha256};
+        let mut w = self.writer.lock().await;
+        let mut tx = w.begin().await?;
+        let body = "责任上限与尾款争议，请核实。".repeat(220);
+        let title = "跨部门年度推广合同与服务费用结算长期合作补充条款".repeat(3);
+        sqlx::query("WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<120)
+ INSERT INTO legal_matters(id,title,owner,state,version,source_channel,intake_at,updated_at,category,risk_level,counterparty,requester,confirmed_fields)
+ SELECT printf('bulk%03d',i),?1||i,'self','open',1,'email',?2,?2+i,'合同','中','压力供应商'||i,'合成业务方'||i,json_object('progress',?3,'next','核对') FROM x").bind(title).bind(at).bind("长进展及风险".repeat(1800)).execute(&mut *tx).await?;
+        let b = v.put(b"synthetic-only").unwrap();
+        sqlx::query("INSERT OR IGNORE INTO blobs(sha256,byte_size,created_at) VALUES(?,14,?)")
+            .bind(b.as_slice())
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<75)
+ INSERT INTO knowledge_versions(id,series,revision,blob_hash,role,subject,jurisdiction,access_scope,available,category,title,source_filename)
+ SELECT printf('bulk%03d',i),'bulk'||i,1,?,'reference','self','CN','local',1,CASE i WHEN 61 THEN 'contract_template' ELSE 'unknown' END,CASE i WHEN 61 THEN '第三页采购模板' ELSE '制度'||i END,'制度'||i||'.txt' FROM x").bind(b.as_slice()).execute(&mut *tx).await?;
+        let ident = [98u8; 16];
+        sqlx::query("INSERT INTO identities(identity_id,tenant_key,open_id,auth_generation,revocation_fence,state) VALUES(?,'bulk','bulk',1,0,'active')").bind(ident.as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO sync_scopes(scope_id,identity_id,conversation_id,chat_kind,display_name,state) VALUES('bulk',?,'bulk','group','合成业务群','allowed')").bind(ident.as_slice()).execute(&mut *tx).await?;
+        sqlx::query("WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<500) INSERT INTO messages(identity_id,message_id,revision,channel,conversation,source_hash) SELECT ?,printf('stress%03d',i),1,'feishu','bulk',? FROM x").bind(ident.as_slice()).bind(sha256(body.as_bytes()).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO message_content SELECT identity_id,message_id,1,'bulk',?,?,1,NULL,NULL FROM messages WHERE identity_id=?").bind(body).bind(at).bind(ident.as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO evidence_links SELECT identity_id,message_id,1,'bulk120','matter' FROM messages WHERE identity_id=?").bind(ident.as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO deadlines(id,matter_id,source_key,revision,due_at,kind,active) VALUES('stress','bulk120','stress',1,?,'hard',1)").bind(at-1).execute(&mut *tx).await?;
+        super::ledger::append(&mut tx, at, "simulation.fixture", sha256(b"120/500/75")).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

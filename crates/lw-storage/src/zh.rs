@@ -31,6 +31,8 @@ fn clause(s: &str) -> Option<usize> {
         .sum::<usize>();
     (len > 0 && rest[len..].starts_with('条')).then_some(len + 6)
 }
+static WORDS: std::sync::LazyLock<Vec<&str>> =
+    std::sync::LazyLock::new(|| DICTIONARY.split_ascii_whitespace().collect());
 pub fn tokenize(s: &str, query: bool) -> Vec<Token> {
     let mut result = Vec::new();
     let mut start = 0;
@@ -61,8 +63,9 @@ pub fn tokenize(s: &str, query: bool) -> Vec<Token> {
             lengths.push(step)
         } else if han(ch) {
             if let Some(n) = clause(rest).or_else(|| {
-                DICTIONARY
-                    .split_ascii_whitespace()
+                WORDS
+                    .iter()
+                    .copied()
                     .filter(|w| rest.starts_with(w))
                     .map(str::len)
                     .max()

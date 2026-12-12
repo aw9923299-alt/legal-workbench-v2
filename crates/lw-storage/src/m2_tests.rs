@@ -91,7 +91,7 @@ async fn wake_coalesces_before_due_then_respects_revision() -> Result<()> {
     };
     s.ack(&current, DUE).await?;
     s.scan_deadlines(&Cal, &n, DUE + 150 * H).await?;
-    assert_eq!(n.0.lock().unwrap().len(), 1);
+    assert_eq!(n.0.lock().unwrap().len(), 2);
     Ok(())
 }
 #[tokio::test]

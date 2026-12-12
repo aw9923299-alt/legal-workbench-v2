@@ -150,7 +150,28 @@ impl Vault {
             return Err(denied());
         }
         let src = self.root.join("workspace/dropzone").join(name);
-        let src_meta = regular(&src)?.metadata()?;
+        self.import_selected(&src)
+    }
+    pub(super) fn import_selected(&self, src: &Path) -> io::Result<Hash> {
+        let name = src
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(denied)?;
+        if !src.is_absolute()
+            || name.starts_with('.')
+            || name.len() > 240
+            || name.chars().any(char::is_control)
+            || src
+                .components()
+                .any(|p| matches!(p, std::path::Component::ParentDir))
+            || src.canonicalize()?.starts_with(self.root.canonicalize()?)
+                && !src
+                    .canonicalize()?
+                    .starts_with(self.root.join("workspace/dropzone").canonicalize()?)
+        {
+            return Err(denied());
+        }
+        let src_meta = regular(src)?.metadata()?;
         if src_meta.nlink() != 1 || src_meta.uid() != unsafe { libc::geteuid() } {
             return Err(denied());
         }
@@ -163,8 +184,8 @@ impl Vault {
         {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
-        let id = hash_file(&src)?;
-        self.publish("cas", id, |temp| clone_or_copy(&src, temp))?;
+        let id = hash_file(src)?;
+        self.publish("cas", id, |temp| clone_or_copy(src, temp))?;
         Ok(id)
     }
     pub fn archive_path(&self, id: Hash) -> PathBuf {
@@ -216,5 +237,28 @@ impl BlobStore for Vault {
             return Err(PortError::Integrity);
         }
         Ok(Redacted::new(data))
+    }
+}
+
+impl Vault {
+    pub fn read_mail(&self, path: &Path) -> super::Result<lw_parser::intake::Intake> {
+        use std::io::Read;
+        if !path.is_absolute()
+            || !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("eml"))
+            || path.canonicalize()?.starts_with(self.root.canonicalize()?)
+        {
+            return Err(super::Error::Input);
+        }
+        let fd = regular(path)?;
+        let m = fd.metadata()?;
+        if m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } {
+            return Err(super::Error::Denied);
+        }
+        let mut bytes = vec![];
+        fd.take(lw_parser::intake::MAX_MAIL as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(lw_parser::intake::eml(&bytes)?)
     }
 }

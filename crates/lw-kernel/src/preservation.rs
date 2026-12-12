@@ -7,7 +7,7 @@ macro_rules! contract{
  pub struct $n{$(pub $f:$t),+}
  }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, schemars::JsonSchema)]
 pub enum EditKind {
     ReplaceText,
     InsertAfter,
@@ -24,12 +24,12 @@ contract!(RedlineEdit {
     author: String,
     utc: String
 });
-contract!(RedlinePlan{version_id:String,edits:Vec<RedlineEdit>});
+contract!(RedlinePlan{matter_id:Option<String>,confirmed:Option<Vec<u32>>,version_id:String,edits:Vec<RedlineEdit>});
 contract!(SkippedEdit {
     index: u32,
     reason: String
 });
-contract!(RedlineResult{display_name:String,docx:String,markdown:String,preview:String,applied:u32,skipped_edits:Vec<SkippedEdit>});
+contract!(RedlineResult{export_id:String,display_name:String,docx:String,markdown:String,preview:String,applied:u32,skipped_edits:Vec<SkippedEdit>});
 contract!(BatchItem{filename:String,version_id:Option<String>,error:Option<String>});
 contract!(BackupRecord{filename:String,created_at_ms:String,digest:String,managed:bool,verified_at_ms:Option<String>,objects:u32,head_seq:String});
 contract!(DrillReport {

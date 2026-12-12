@@ -1,6 +1,9 @@
 //! Bounded, deterministic import. Offsets address the LF-normalized active projection.
 #![forbid(unsafe_code)]
+mod diff;
 mod docx;
+pub mod intake;
+pub use diff::*;
 pub mod redline;
 use lw_kernel::sha256;
 use regex::Regex;

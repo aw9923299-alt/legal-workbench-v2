@@ -1,9 +1,22 @@
+mod native;
 use lw_rpc::{self as rpc, Fault, Health, LedgerStatus, Request, Response, VaultStatus};
+use native::{choose_file, dropped_file, reveal_copy, save_delivery_copy};
 use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands};
 
 #[tauri::command]
-async fn work(arg: rpc::Work) -> Result<rpc::Report, Fault> {
+async fn work(mut arg: rpc::Work) -> Result<rpc::Report, Fault> {
+    if matches!(arg, rpc::Work::SaveDeliveryCopy { .. }) {
+        return Err(Fault::Denied);
+    }
+    if let rpc::Work::AttachCaseFile { path, .. } = &mut arg {
+        *path = native::take(path)?;
+    }
+    if let rpc::Work::PreviewIntake { channel, content } = &mut arg
+        && channel == "email"
+    {
+        *content = native::take(content)?;
+    }
     match rpc::call(&rpc::home()?, Request::Work(Box::new(arg))).await? {
         Response::Report(v) => Ok(*v),
         _ => Err(Fault::Protocol),
@@ -87,7 +100,14 @@ async fn import_dropzone_file(filename: String) -> Result<rpc::Change, Fault> {
     }
 }
 #[tauri::command]
-async fn list_knowledge_versions(page: rpc::Page) -> Result<rpc::PageResult<rpc::Version>, Fault> {
+async fn import_dir(sub: String) -> Result<Vec<rpc::BatchItem>, Fault> {
+    match rpc::call(&rpc::home()?, Request::ImportDir(sub)).await? {
+        Response::Batch(v) => Ok(v),
+        _ => Err(Fault::Protocol),
+    }
+}
+#[tauri::command]
+async fn list_knowledge_versions(page: rpc::KnowledgeQuery) -> Result<rpc::KnowledgeList, Fault> {
     match rpc::call(&rpc::home()?, Request::ListKnowledgeVersions(page)).await? {
         Response::Versions(v) => Ok(v),
         _ => Err(Fault::Protocol),
@@ -252,15 +272,19 @@ async fn preview_codex_manifest(arg: rpc::Selection) -> Result<rpc::Preview, Fau
     }
 }
 #[tauri::command]
-async fn confirm_opinion(arg: String) -> Result<rpc::Detail, Fault> {
+async fn confirm_opinion(arg: String) -> Result<rpc::AnalysisStarted, Fault> {
     match rpc::call(&rpc::home()?, Request::ConfirmOpinion(arg)).await? {
-        Response::Opinion(v) => Ok(*v),
+        Response::AnalysisStarted(v) => Ok(v),
         _ => Err(Fault::Protocol),
     }
 }
 fn commands() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(collect_commands![
         work,
+        choose_file,
+        save_delivery_copy,
+        reveal_copy,
+        dropped_file,
         find_docx_paragraphs,
         export_docx_redline,
         create_encrypted_backup,
@@ -273,6 +297,7 @@ fn commands() -> Builder<tauri::Wry> {
         ledger,
         import_dropzone_file,
         list_knowledge_versions,
+        import_dir,
         update_knowledge_metadata,
         search_knowledge,
         run_local_opinion,
@@ -306,7 +331,9 @@ fn main() {
             .expect("export bindings");
         return;
     }
-    let app = tauri::Builder::default().invoke_handler(builder.invoke_handler());
+    let app = tauri::Builder::default()
+        .on_window_event(|_, event| native::drop_event(event))
+        .invoke_handler(builder.invoke_handler());
     #[cfg(debug_assertions)]
     let app = if std::env::args().nth(1).as_deref() == Some("--smoke-window") {
         app.setup(|app|{
@@ -328,13 +355,13 @@ fn main() {
  const click=label=>Array.from(document.querySelectorAll('aside nav button')).find(b=>b.innerText===label)?.click();
  if(!labels.every(label=>t.includes(label)))return false;
  if(t.includes('加密备份与演练')&&t.includes('外部账本检查点'))return true;
- if(t.includes('导出 Word 红线稿'))click('设置与诊断');
+ if(t.includes('生成汇报') && document.querySelector('button[aria-label="全局搜索"]') && document.querySelector('button[aria-label="分析任务"]'))click('设置与诊断');
  else if(t.includes('硬期限'))click('事项');
  return false;
  })()"#;
                     if view.eval_with_callback(js,move|v|{let _=send.send(v);}).is_ok() &&
                      recv.recv_timeout(std::time::Duration::from_millis(300)).as_deref()==Ok("true"){
-                      println!("WKWebView visible {}x{}; five entries, Word export and preservation controls visible",size.width,size.height);
+                      println!("WKWebView visible {}x{}; six entries, global search, jobs, reports and preservation controls visible",size.width,size.height);
                       handle.exit(0);return;
                     }
                 }
