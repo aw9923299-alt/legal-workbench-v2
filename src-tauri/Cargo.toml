@@ -1,0 +1,21 @@
+[package]
+name = "lw-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+lw-rpc.workspace = true
+specta.workspace = true
+tauri = { version = "2.13", features = ["specta"] }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
+specta-typescript = "=0.0.16"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,3 @@
+# Dependency provisioning is explicit. Tests and builds never update the index.
+[net]
+offline = true

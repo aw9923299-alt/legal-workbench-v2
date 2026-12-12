@@ -1,0 +1,17 @@
+[package]
+name = "lw-daemon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+lw-kernel.workspace = true
+lw-storage.workspace = true
+lw-macos.workspace = true
+lw-crypto.workspace = true
+lw-rpc.workspace = true
+tokio.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

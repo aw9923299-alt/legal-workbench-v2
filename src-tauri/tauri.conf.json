@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName":"Legal Workbench",
+  "identifier":"local.legal-workbench.v2",
+  "version":"0.1.0",
+  "build":{
+    "beforeDevCommand":"npm run dev",
+    "devUrl":"http://127.0.0.1:1420",
+    "beforeBuildCommand":"npm run build",
+    "frontendDist":"../apps/web/dist"
+  },
+  "app":{
+    "windows":[{"title":"法务工作台 · 本机状态","width":860,"height":620,"minWidth":390,"minHeight":500}],
+    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"}
+  },
+  "bundle":{"active":false}
+}

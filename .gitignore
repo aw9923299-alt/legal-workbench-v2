@@ -1,0 +1,11 @@
+/.local/
+/target/
+node_modules/
+dist/
+src-tauri/gen/
+*.tsbuildinfo
+.DS_Store
+*.sqlite*
+*.sock
+
+/artifacts/m0/
