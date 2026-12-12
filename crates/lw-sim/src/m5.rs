@@ -411,6 +411,51 @@ pub async fn handoff(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) 
         }
     }
     db.publish_deliveries(v).await?;
+    for (start, end) in [
+        ("2026-12-07", "2026-12-13"),
+        ("2026-11-30", "2026-12-13"),
+        ("2026-12-01", "2026-12-31"),
+    ] {
+        let filter = CaseFilter {
+            start: start.into(),
+            end: end.into(),
+            query: String::new(),
+            state: String::new(),
+            category: String::new(),
+            risk: String::new(),
+        };
+        let Report::Register(register) = db.export_register(v, &filter, "md", true, at).await?
+        else {
+            panic!()
+        };
+        let Report::Summary(r) = db.summary_report(v, start, end, true, at).await? else {
+            panic!()
+        };
+        assert_eq!(
+            (
+                r.intake,
+                r.series,
+                r.rounds,
+                r.responded,
+                r.unanswered,
+                r.unknown
+            ),
+            (
+                register.total,
+                register.series,
+                register.rounds,
+                register.responded,
+                register.unanswered,
+                register.unknown
+            )
+        );
+        assert!(r.responded >= 1 && r.exports >= 1 && r.series >= 1);
+        assert!(
+            !["合成相对方", "合成业务方", "合成演示", "手动交付"]
+                .iter()
+                .any(|v| r.markdown.contains(v))
+        );
+    }
     Ok(())
 }
 
@@ -513,6 +558,71 @@ pub async fn pages(seed: u64) -> Result<()> {
             .filter(|s| s.starts_with("bulk"))
             .collect();
         assert_eq!(extracted, ids);
+    }
+    assert!(db.verify_ledger().await?.first_invalid.is_none());
+    // 22. Same intake cohort for three reporting periods. Conceal inaccessible rows before ranking.
+    for (start, end) in [
+        ("2026-12-07", "2026-12-13"),
+        ("2026-11-30", "2026-12-13"),
+        ("2026-12-01", "2026-12-31"),
+    ] {
+        let Report::Summary(r) = db.summary_report(&v, start, end, true, now).await? else {
+            panic!()
+        };
+        assert_eq!(
+            (r.intake, r.active, r.unanswered),
+            (ids.len() as u32, 120, 120)
+        );
+        assert_eq!(
+            (
+                r.closed,
+                r.overdue,
+                r.soon,
+                r.series,
+                r.rounds,
+                r.exports,
+                r.responded,
+                r.unknown
+            ),
+            (0, 1, 0, 0, 0, 0, 0, 0)
+        );
+        assert!(
+            r.markdown.contains("| 合同 | 中 | 120 |")
+                && !["压力供应商", "合成业务方", "跨部门年度"]
+                    .iter()
+                    .any(|s| r.markdown.contains(s))
+        );
+    }
+    for (phase, total) in [(0, 500), (1, 498), (2, 0)] {
+        if phase > 0 {
+            db.sim_search_fences(phase == 2, now).await?;
+        }
+        let r = db.global_search("尾款争议", "飞书来信", 0, now).await?;
+        frame(serde_json::to_vec(&r)?);
+        let Report::GlobalResults(h) = r else {
+            panic!()
+        };
+        assert_eq!(h.first().map_or(0, |x| x.total), total);
+        assert!(
+            h.len() <= 6
+                && (phase == 0
+                    || h.iter()
+                        .all(|v| !matches!(v.id.as_str(), "stress001" | "stress002")))
+        );
+        if phase == 1 {
+            for (q, count) in [("第三页采购模板", 0), ("压力供应商", 119)] {
+                let Report::GlobalResults(h) = db.global_search(q, "", 0, now).await? else {
+                    panic!()
+                };
+                assert_eq!(h.first().map_or(0, |x| x.total), count);
+                assert!(h.iter().all(|x| x.id != "bulk001"));
+            }
+            assert!(
+                db.search_original("知识与先例", "bulk061", 0)
+                    .await
+                    .is_err()
+            );
+        }
     }
     assert!(db.verify_ledger().await?.first_invalid.is_none());
     if seed == 0 {

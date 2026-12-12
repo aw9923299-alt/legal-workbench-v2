@@ -9,11 +9,13 @@ const M5: &[&str] = &[
     include_str!("../migrations/0010_m5_search_pagination_and_register.sql"),
     include_str!("../migrations/0011_m5b_redline_drafts_diff_and_structured_advice.sql"),
     include_str!("../migrations/0012_m5b_fast_intake_async_jobs_and_continuations.sql"),
+    include_str!("../migrations/0013_m5b_global_search_and_reporting.sql"),
 ];
 pub const SCHEMA: u32 = 5 + M5.len() as u32;
 mod backup;
 mod checkpoint;
 mod dispatch;
+mod global;
 mod redline;
 mod register;
 mod work;

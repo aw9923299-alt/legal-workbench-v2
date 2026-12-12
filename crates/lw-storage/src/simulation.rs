@@ -79,15 +79,43 @@ impl Store {
 mod m4;
 
 impl Store {
+    pub async fn sim_search_fences(&self, revoke: bool, at: i64) -> Result<()> {
+        let mut w = self.writer.lock().await;
+        let mut tx = w.begin().await?;
+        if revoke {
+            sqlx::query("UPDATE identities SET state='revoked',revocation_fence=revocation_fence+1 WHERE open_id='bulk'").execute(&mut *tx).await?;
+        } else {
+            sqlx::query("UPDATE messages SET recalled_at=? WHERE message_id='stress001'")
+                .bind(at)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO message_tombstones SELECT identity_id,message_id,?,'sim' FROM messages WHERE message_id='stress002'").bind(at).execute(&mut *tx).await?;
+            sqlx::query("UPDATE knowledge_versions SET restricted=1 WHERE id='bulk061'")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE legal_matters SET owner='other' WHERE id='bulk001'")
+                .execute(&mut *tx)
+                .await?;
+        }
+        super::ledger::append(
+            &mut tx,
+            at,
+            "simulation.hide",
+            lw_kernel::sha256(&[revoke as u8]),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn sim_m5_load(&self, v: &super::Vault, at: i64) -> Result<()> {
         use lw_kernel::{BlobStore, sha256};
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
-        let body = "付款条件与尾款争议，请核实。".repeat(220);
+        let body = "责任上限与尾款争议，请核实。".repeat(220);
         let title = "跨部门年度推广合同与服务费用结算长期合作补充条款".repeat(3);
         sqlx::query("WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<120)
- INSERT INTO legal_matters(id,title,owner,state,version,source_channel,intake_at,updated_at,category,risk_level,counterparty,confirmed_fields)
- SELECT printf('bulk%03d',i),?1||i,'self','open',1,'email',?2,?2+i,'合同','中','压力供应商'||i,json_object('progress',?3,'next','核对') FROM x").bind(title).bind(at).bind("长进展及风险".repeat(1800)).execute(&mut *tx).await?;
+ INSERT INTO legal_matters(id,title,owner,state,version,source_channel,intake_at,updated_at,category,risk_level,counterparty,requester,confirmed_fields)
+ SELECT printf('bulk%03d',i),?1||i,'self','open',1,'email',?2,?2+i,'合同','中','压力供应商'||i,'合成业务方'||i,json_object('progress',?3,'next','核对') FROM x").bind(title).bind(at).bind("长进展及风险".repeat(1800)).execute(&mut *tx).await?;
         let b = v.put(b"synthetic-only").unwrap();
         sqlx::query("INSERT OR IGNORE INTO blobs(sha256,byte_size,created_at) VALUES(?,14,?)")
             .bind(b.as_slice())

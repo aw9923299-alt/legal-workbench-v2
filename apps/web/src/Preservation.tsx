@@ -3,7 +3,7 @@ import {useEffect,useRef,useState, type ReactNode} from 'react'
 import {Alert, Button, Modal, Card, Drawer, Input, Select, Tag} from 'antd'
 import {FileWordOutlined} from '@ant-design/icons'
 import {commands, type BackupRecord_Serialize, type DrillReport, type EditKind, type ParagraphHit,
-  type ProofReport, type CaseFile_Serialize as CaseFile, type CaseExport_Serialize as CaseExport, type RedlineEdit, type SourceParagraph,type RedlineResult, type Version_Serialize} from './bindings'
+  type ProofReport, type CaseFile_Serialize as CaseFile, type CaseExport_Serialize as CaseExport, type RedlineEdit, type SourceParagraph,type RedlineResult, type Version_Serialize} from './Rpc'
 
 const labels:Record<EditKind,string>={ReplaceText:'替换原文',InsertAfter:'在原文后插入',DeleteText:'删除原文',AddCommentOnly:'仅加批注'}
 const blank=():RedlineEdit=>({paragraph_index:-1,clause_path:'',kind:'ReplaceText',expected:'',replacement:'',author:'',utc:'',comment:''})
@@ -21,7 +21,7 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  const [result,report]=useState<RedlineResult>()
  const [parts,read]=useState<SourceParagraph[]>([]),[total,count]=useState(0),[focus,select]=useState(0)
  const [ready,loaded]=useState(false),[persisted,mark]=useState(''),[failure,fail]=useState('')
- const stamp=useRef(''),queue=useRef(Promise.resolve())
+ const stamp=useRef(''),queue=useRef(Promise.resolve()),revision=useRef(0)
  const snapshot=JSON.stringify({author,edits})
  const dirty=open&&ready&&snapshot!==persisted
  useDirty(dirty)
@@ -39,10 +39,11 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
  const doc=local.find(v=>v.file_id===id)||docs.find(v=>v.meta.version_id===id)
  const key={matter_id:matter||'',source_kind:local.some(f=>f.file_id===id)?'case_file':'knowledge',source_id:id}
  async function paragraphs(after:number){
+   const gen=revision.current
    const r=await commands.work({redline_paragraphs:{key,after}})
-   if(typeof r==='object'&&r.paragraphs){read(r.paragraphs.rows);count(r.paragraphs.total)}
+   if(gen===revision.current&&typeof r==='object'&&r.paragraphs){read(r.paragraphs.rows);count(r.paragraphs.total)}
  }
- function reset(){loaded(false);read([]);select(0);sign('');set([blank()]);locate({});report(undefined);fail('')}
+ function reset(){++revision.current;loaded(false);read([]);select(0);sign('');set([blank()]);locate({});report(undefined);fail('')}
  useEffect(()=>{
    if(!open||!id)return
    let live=true
@@ -56,16 +57,19 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
    return ()=>{live=false}
  },[id,open])
  function persist(clear=false){
+  const gen=revision.current
   const task=queue.current.then(async()=>{
+    if(gen!==revision.current)return
     if(new TextEncoder().encode(snapshot).length>60000)throw 'limit'
     const r=await commands.work({redline_draft:{key,save:{edits,author,updated_at:stamp.current},clear}})
     if(typeof r==='string')throw 'storage'
+    if(gen!==revision.current)return
     stamp.current=r.redline_draft?.updated_at||''
     if(clear){reset();mark(JSON.stringify({author:'',edits:[blank()]}));loaded(true);await paragraphs(0)}
     else mark(snapshot)
     fail('')
   })
-  queue.current=task.catch(()=>fail('草稿未保存，请核对版本或缩小草稿后重试。'))
+  queue.current=task.catch(()=>{if(gen===revision.current)fail('草稿未保存，请核对版本或缩小草稿后重试。')})
   return task
  }
  useEffect(()=>{
@@ -119,12 +123,12 @@ export function Redline({act,busy,errors,matter,files=[]}:{matter?:string,files?
      {!busy&&!docs.length&&!local.length&&<Alert type="info" message="请在案卷中挂载 DOCX 或选择知识库原件。"/>}
      <label>合同原件<Select aria-label="合同原件" placeholder="选择已导入的合同" showSearch optionFilterProp="label" disabled={busy}
        options={[...local.map(f=>({value:f.file_id,label:"案卷 · "+f.filename+" · V"+f.version_no})),...docs.map(v=>({value:v.meta.version_id,label:v.source_filename+' · 第 '+v.revision+' 版'+(v.superseded?'（已替代）':'')}))]}
-       value={id||undefined} onChange={v=>leave(()=>{pick(v);reset()},dirty)}/></label>
+       value={id||undefined} onChange={v=>{if(v!==id)leave(()=>{pick(v);reset()},dirty)}}/></label>
      {!!history.length&&<details><summary>历次红线稿 · {history.length}</summary>{history.map(h=><div key={h.export_id}>{h.name} · {files.find(f=>f.file_id===h.case_file_id)?.filename||"知识库"} · 跳过 {h.skipped} 处{download(h.export_id,h.name)}</div>)}</details>}
      {failure&&<Alert type="error" message={failure}/>}
      {doc&&ready&&<><details><summary>核对原件摘要</summary><code>{doc.blob_hash}</code></details>
      <label>法务作者<Input aria-label="法务作者" disabled={busy} value={author} maxLength={64} onChange={e=>{sign(e.target.value);report(undefined)}}/></label>
-     <div><div className="heading"><b>合同原文 · {total} 段</b><small>{dirty?'正在暂存…':'草稿已同步'}</small></div>
+     <div><div className="heading"><b>合同原文 · {total} 段</b><small>{failure?'暂存失败':dirty?'正在暂存…':'草稿已同步'}</small></div>
       <div className="bar"><Select aria-label="当前修改" value={focus} options={edits.map((_,i)=>({value:i,label:'修改 '+(i+1)}))} onChange={select}/></div>
       <small>点击段落或划选连续原文，直接填入当前修改。</small>
       <div className="source-list">{parts.map(p=><div key={p.index} className="source-part" data-active={edits[focus]?.paragraph_index===p.index}>

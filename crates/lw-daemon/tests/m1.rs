@@ -140,6 +140,23 @@ async fn all_five_cassettes_strict_miss_and_roundtrip() {
         ("06", Stage::LegalConsultation, "对外承诺"),
     ] {
         c.import(i).await;
+        let old = c
+            .store
+            .prepare_opinion(
+                Question {
+                    matter: "合成演示".into(),
+                    stage: s,
+                    question: t.into(),
+                },
+                lw_runtime::historical_replay_pins(s),
+                true,
+                NOW,
+            )
+            .await
+            .unwrap();
+        let previous = replay(&old).await;
+        assert!(previous.clause_edit_proposals.is_empty());
+        previous.validate(s, old.sources()).unwrap();
         let p = c.prepare(s, t).await;
         let o = replay(&p).await;
         let ids = o.validate(s, p.sources()).unwrap();

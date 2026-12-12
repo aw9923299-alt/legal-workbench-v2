@@ -355,13 +355,13 @@ fn main() {
  const click=label=>Array.from(document.querySelectorAll('aside nav button')).find(b=>b.innerText===label)?.click();
  if(!labels.every(label=>t.includes(label)))return false;
  if(t.includes('加密备份与演练')&&t.includes('外部账本检查点'))return true;
- if(t.includes('导出 Word 红线稿'))click('设置与诊断');
+ if(t.includes('生成汇报') && document.querySelector('button[aria-label="全局搜索"]') && document.querySelector('button[aria-label="分析任务"]'))click('设置与诊断');
  else if(t.includes('硬期限'))click('事项');
  return false;
  })()"#;
                     if view.eval_with_callback(js,move|v|{let _=send.send(v);}).is_ok() &&
                      recv.recv_timeout(std::time::Duration::from_millis(300)).as_deref()==Ok("true"){
-                      println!("WKWebView visible {}x{}; five entries, Word export and preservation controls visible",size.width,size.height);
+                      println!("WKWebView visible {}x{}; six entries, global search, jobs, reports and preservation controls visible",size.width,size.height);
                       handle.exit(0);return;
                     }
                 }

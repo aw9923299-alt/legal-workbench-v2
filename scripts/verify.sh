@@ -16,5 +16,5 @@ npm run typecheck
 npm test
 npm run build
 LW_SUITE=m4 ./scripts/e2e-m3.sh
-./scripts/e2e-m5.sh
+./scripts/e2e-m5b.sh
 cargo build -p lw-desktop --features custom-protocol --locked --offline

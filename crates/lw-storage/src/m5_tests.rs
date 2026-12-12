@@ -182,3 +182,89 @@ async fn register_uses_shanghai_boundary_and_masks_personal_columns() -> Result<
     assert!(matches!(db.list_cases(&q,"").await?,Report::Cases{items,..} if items.is_empty()));
     Ok(())
 }
+
+#[tokio::test]
+async fn m5b_upgrade_with_historical_case_and_fts() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let path = t.path().join("engine.sqlite");
+    let v = Vault::open(&t.path().join("vault"))?;
+    let db = Store::open_through(&path, 1, 10).await?;
+    let mut info = sample();
+    info.risk_level = "高".into();
+    let case = id(db.save_case(None, &info, 2).await?);
+    let file = t.path().join("旧版合同.docx");
+    std::fs::write(&file, lw_parser::redline::sample().0)?;
+    let original = id(db
+        .attach_file(
+            &v,
+            &case,
+            None,
+            file.display().to_string(),
+            Arc::new(NoOcr),
+            3,
+        )
+        .await?);
+    let base = db.verify_audit_ledger().await?.checked;
+    drop(db);
+    for version in 10..=13 {
+        let db = Store::open_through(&path, 4, version).await?;
+        let ver: u32 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&db.readers)
+            .await?;
+        assert_eq!(ver, version);
+        assert!(
+            sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&db.readers)
+                .await?
+                .is_empty()
+        );
+        let ledger = db.verify_audit_ledger().await?;
+        assert_eq!(
+            (ledger.checked, ledger.first_invalid),
+            (base + i64::from(version) - 10, None)
+        );
+        println!(
+            "M5B v{version} foreign_key_check=0 ledger={} invalid=none",
+            ledger.checked
+        );
+        if version < 13 {
+            continue;
+        }
+        assert_eq!(db.dossier(&case, 5).await?.files[0].file_id, original);
+        for rebuild in [false, true] {
+            if rebuild {
+                db.rebuild_fts_index(6).await?;
+            }
+            for (query, domain, key) in [
+                ("推广合同", "事项", &case),
+                ("责任上限", "案卷原件", &original),
+            ] {
+                let Report::GlobalResults(hits) = db.global_search(query, "", 0, 7).await? else {
+                    panic!()
+                };
+                assert!(hits.iter().any(|h| h.domain == domain && h.id == *key));
+            }
+        }
+        for redact in [true, false] {
+            let Report::Summary(report) = db
+                .summary_report(&v, "1970-01-01", "1970-01-02", redact, 8)
+                .await?
+            else {
+                panic!()
+            };
+            assert_eq!(
+                (
+                    report.intake,
+                    report.active,
+                    report.series,
+                    report.unanswered
+                ),
+                (1, 1, 1, 1)
+            );
+            for name in [&info.title, &info.requester, &info.counterparty] {
+                assert_eq!(report.markdown.contains(name), !redact)
+            }
+        }
+    }
+    Ok(())
+}

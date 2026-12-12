@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Alert,Badge,Button,Drawer,Empty,Tag} from 'antd'
 import {CloudSyncOutlined} from '@ant-design/icons'
-import {commands,type AnalysisJob_Serialize as Job,type Selection_Deserialize as Params,type Changes} from './bindings'
+import {commands,type AnalysisJob_Serialize as Job,type Selection_Deserialize as Params,type Changes} from './Rpc'
 import {CalendarField,fmt,shanghai} from './Desktop'
 
 export function Jobs({open,retry}:{open:(id:string)=>void,retry:(q:Params)=>void}){
@@ -15,7 +15,7 @@ export function Jobs({open,retry}:{open:(id:string)=>void,retry:(q:Params)=>void
    waiting=true
    try{
     const r=await commands.work('opinion_jobs')
-    if(live&&typeof r==='object'&&r.opinion_jobs){list(r.opinion_jobs);tick(Date.now())}
+    if(live&&typeof r==='object'&&r.opinion_jobs){fail('');list(r.opinion_jobs);tick(Date.now())}
    }catch{if(live)fail('任务状态暂不可用，正在重试。')}finally{waiting=false}
   }
   const start=()=>{show(true);void load()}
@@ -41,7 +41,7 @@ export function Jobs({open,retry}:{open:(id:string)=>void,retry:(q:Params)=>void
  {!rows.length&&<Empty description="暂无分析任务"/>}
  {rows.map(r=><div className="hit" key={r.job_id}><strong>{r.title}</strong><p><Tag color={!r.finished_at?'processing':r.package_id?'success':'warning'}>{r.stage_label}</Tag>耗时 {Math.max(0,Math.floor((Number(r.finished_at||now)-Number(r.started_at))/1000))} 秒</p>
  <small>{fmt(r.started_at)}　{r.error_message}</small>
- <Button danger={!r.finished_at} onClick={()=>run(r)}>{!r.finished_at?'中止任务':r.package_id?'直达意见':'保留原参数重新预览'}</Button></div>)}</Drawer></>
+ <Button key={r.stage} danger={!r.finished_at} onClick={()=>run(r)}>{!r.finished_at?'中止任务':r.package_id?'直达意见':'保留原参数重新预览'}</Button></div>)}</Drawer></>
 }
 
 export function Patch({value:v,onChange:change}:{value:Changes,onChange:(v:Changes)=>void}){

@@ -513,6 +513,12 @@ impl Store {
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
         for statement in [
+            "DELETE FROM case_file_chunks",
+            "INSERT INTO case_file_chunks(rowid,body) SELECT rowid,body FROM case_segments",
+            "INSERT INTO case_file_chunks(case_file_chunks) VALUES('integrity-check')",
+            "DELETE FROM matter_fts",
+            "INSERT INTO matter_fts(rowid,title,counterparty,requester,progress) SELECT rowid,title,counterparty,requester,json_extract(confirmed_fields,'$.progress') FROM legal_matters",
+            "INSERT INTO matter_fts(matter_fts) VALUES('integrity-check')",
             "DELETE FROM knowledge_chunks_fts",
             "INSERT INTO knowledge_chunks_fts(rowid,text_content) SELECT row_id,text_content FROM knowledge_chunks ORDER BY row_id",
             "INSERT INTO knowledge_chunks_fts(knowledge_chunks_fts) VALUES('integrity-check')",

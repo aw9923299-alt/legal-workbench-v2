@@ -566,7 +566,12 @@ impl Engine {
                 .map_err(map_storage)?;
         }
         if tracked && self.services.samples && self.live.is_none() {
-            tokio::time::sleep(Duration::from_millis(1400)).await;
+            // Only the synthetic desktop harness needs a visible cancellable replay window.
+            let mut stopped = cancel.clone();
+            tokio::select! {
+                _=stopped.wait_for(|stop| *stop)=>return Err(Fault::Runtime),
+                _=tokio::time::sleep(Duration::from_millis(3500))=>{}
+            }
         }
 
         let result = match &self.live {

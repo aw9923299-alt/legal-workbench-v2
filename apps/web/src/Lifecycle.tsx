@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {Alert,Button,Dropdown,Input,Modal,Tag} from 'antd'
-import {commands,type Case_Serialize as Case,type Milestone,type Work_Deserialize as Work,type ActionItem_Serialize as Action} from './bindings'
+import {commands,type Case_Serialize as Case,type Milestone,type Work_Deserialize as Work,type ActionItem_Serialize as Action} from './Rpc'
 
 import {CalendarField,fmt,shanghai} from './Desktop'
 export {fmt,shanghai}

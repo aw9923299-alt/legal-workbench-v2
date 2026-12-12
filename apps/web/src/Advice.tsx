@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {Alert,Button,Checkbox,Drawer,Modal,Select,Tag} from 'antd'
-import {commands,type CaseFile_Serialize as File,type Detail,type DiffPage_Serialize as Diff} from './bindings'
+import {commands,type CaseFile_Serialize as File,type Detail,type DiffPage_Serialize as Diff} from './Rpc'
 
 export function Advice({d,open}:{d:Detail,open:(id:string)=>void}){
  const o=d.opinion
@@ -31,7 +31,7 @@ export function Advice({d,open}:{d:Detail,open:(id:string)=>void}){
  }
  const refs=(ids:string[])=>ids.map(k=>k.startsWith('fact:')?<small key={k}>事实 · {d.coverage?.find(c=>c.key===k.split(':')[1])?.name} 第 {k.split(':')[2]} 段</small>:<Button key={k} size="small" type="link" onClick={()=>open(k)}>原文 {1+d.citations.findIndex(c=>c.chunk_id===k)}</Button>)
  return <>
- {o.clause_edit_proposals?.length&&<><h3>风险条款对照</h3>
+ {!!o.clause_edit_proposals?.length&&<><h3>风险条款对照</h3>
  {o.clause_edit_proposals.map((p,i)=><div className="hit" key={i}><Tag color="orange">{p.risk_level}风险</Tag>{p.clause_path}　{refs(p.source_refs)}
  <p>原文　{p.quote_excerpt}</p><b>建议　{p.suggested_text||p.operation}</b><p>{p.rationale}</p>谈判底线　{p.negotiation_floor}</div>)}
  <Button loading={busy} onClick={start}>载入至红线草稿</Button>
@@ -65,11 +65,11 @@ export function Compare({files,id}:{files:File[],id:string}){
  const selected=options.find(f=>f.file_id===fresh)
  return <><Button onClick={()=>choose(options[0])}>对比版本差异</Button>
  <Drawer title="对比版本差异" open={visible} onClose={()=>show(false)} width={780}>
- {selected&&<div className="fields"><Select disabled={busy} value={fresh} options={options.map(opts)} onChange={v=>choose(options.find(f=>f.file_id===v)!)}/>
- <Select disabled={busy} value={old} options={prev(selected).map(opts)} onChange={v=>read(v,fresh)}/>
+ {selected&&<div className="fields versions"><label>回稿版本<Select disabled={busy} value={fresh} options={options.map(opts)} onChange={v=>choose(options.find(f=>f.file_id===v)!)}/></label>
+ <label>原稿版本<Select disabled={busy} value={old} options={prev(selected).map(opts)} onChange={v=>read(v,fresh)}/></label>
  <Checkbox disabled={busy} checked={only} onChange={e=>read(old,fresh,e.target.checked)}>仅看差异段</Checkbox></div>}
  {error&&<Alert message={error} type="error"/>}
- {busy?'正在对齐段落…':diff&&<div className="preservation"><p>{diff.counts.map(([k,n])=><Tag key={k}>{names[k]} {n}</Tag>)}</p>
+ {busy?'正在对齐段落…':diff&&<div className="preservation"><p>正文、修订与批注合计　{diff.counts.map(([k,n])=><Tag key={k}>{names[k]} {n}</Tag>)}</p>
  {!diff.rows.length&&'本页没有差异'}
  {diff.rows.map((r,i)=><div key={i} className="compare"><Tag color={r.kind==='Deleted'?'red':r.kind==='Added'?'green':'blue'}>{names[r.kind]}</Tag>{r.path}　{r.old!=null?'原第 '+(r.old+1)+' 段 ':''}{r.new!=null?'现第 '+(r.new+1)+' 段':''}
  <p>{r.prefix}<del>{r.before}</del><ins>{r.after}</ins>{r.suffix}</p></div>)}

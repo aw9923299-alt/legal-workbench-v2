@@ -69,6 +69,11 @@ export function Status() {
     });
     return () => { current = false; };
   }, [attempt]);
+  useEffect(()=>{
+    const lost=(e:Event)=>setState({kind:'error',fault:(e as CustomEvent<'denied'|'unavailable'>).detail})
+    window.addEventListener('engine-disconnect',lost)
+    return ()=>window.removeEventListener('engine-disconnect',lost)
+  },[])
   const reset=()=>{setState({kind:'loading'});setAttempt(v=>v+1)};
   if(state.kind==='ready')return <Workbench invalid={state.ledger.first_invalid} live={state.health.live_runtime} status={<><Results state={state}/><Button onClick={reset}>重新检查</Button></>} disconnect={fault=>setState({kind:'error',fault})} messages={messages}/>;
   return <main><h1>法务工作台</h1>{state.kind==='loading'?<div className="loading"><Spin/> 正在检查本机引擎和账本…</div>:

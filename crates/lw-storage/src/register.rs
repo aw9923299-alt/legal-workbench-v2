@@ -33,7 +33,7 @@ pub(super) fn all() -> CaseFilter {
         end: String::new(),
     }
 }
-fn day(d: &str) -> Result<Option<i64>> {
+pub(super) fn day(d: &str) -> Result<Option<i64>> {
     knowledge::instant((!d.is_empty()).then_some(d))
 }
 pub(super) async fn batch(
@@ -151,7 +151,7 @@ impl Store {
         Ok(Report::Reviews { items, next })
     }
 }
-fn cell(s: &str, csv: bool) -> String {
+pub(super) fn cell(s: &str, csv: bool) -> String {
     let s = s.replace(['\n', '\r'], " ");
     if csv {
         let guard = if s.trim_start().starts_with(['=', '+', '-', '@']) {
@@ -233,14 +233,14 @@ impl Store {
         loop {
             let (rows, next) = batch(&mut t, q, &cursor, None, 50).await?;
             for m in rows {
-                let (series, versions): (u32, u32) = sqlx::query_as(
-                    "SELECT count(DISTINCT series_id),count(*) FROM case_files WHERE matter_id=?",
-                )
-                .bind(&m.id)
-                .fetch_one(&mut *t)
-                .await?;
-                let rounds:u32=sqlx::query_scalar("SELECT count(DISTINCT a.id) FROM agent_runs a JOIN local_opinions o1 ON o1.run_id=a.id AND o1.replayed=0 JOIN evidence_manifests e ON a.manifest_hash=e.digest JOIN opinion_contexts o ON o.manifest_hash=e.digest WHERE e.matter_id=? AND a.state='succeeded' AND json_extract(o.context_json,'$.request.stage')='contract_review'").bind(&m.id).fetch_one(&mut *t).await?;
-                let (first,pending):(Option<i64>,i64)=sqlx::query_as("SELECT min(CASE WHEN c.state='accepted' AND length(trim(c.receipt))>0 THEN c.dispatched_at END),count(CASE WHEN c.state IN ('unknown','sending','queued','accepted') THEN 1 END) FROM communications c JOIN review_packages p ON c.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash WHERE e.matter_id=?").bind(&m.id).fetch_one(&mut *t).await?;
+                let Metrics {
+                    series,
+                    versions,
+                    rounds,
+                    first,
+                    pending,
+                    ..
+                } = metrics(&mut t, &m.id).await?;
                 let state = if first.is_some() {
                     r.responded += 1;
                     "有据"
@@ -310,6 +310,16 @@ impl Store {
         if !csv {
             out.push_str(&format!("\n共 {} 件，合同 {} 系列，成功审查 {} 轮。有据响应 {} 件，未响应 {} 件，待核实 {} 件。\n",r.total,r.series,r.rounds,r.responded,r.unanswered,r.unknown))
         }
+        (r.handle, r.hash) = self.publish_register(v, &out, format, now).await?;
+        Ok(Report::Register(r))
+    }
+    pub(super) async fn publish_register(
+        &self,
+        v: &Vault,
+        out: &str,
+        format: &str,
+        now: i64,
+    ) -> Result<(String, String)> {
         let hash = v.put(out.as_bytes()).map_err(|_| Error::Invalid)?;
         let mut w = self.writer.lock().await;
         let mut tx = w.begin().await?;
@@ -321,8 +331,36 @@ impl Store {
             .await?;
         ledger::append(&mut tx, now, &format!("register.{format}"), hash).await?;
         tx.commit().await?;
-        r.hash = hex::encode(hash);
-        r.handle = format!("register.{format}.{}", r.hash);
-        Ok(Report::Register(r))
+        let hex = hex::encode(hash);
+        Ok((format!("register.{format}.{hex}"), hex))
     }
+}
+
+// Shared by the paginated register export and management summaries.
+// A receipt without a dispatch time cannot establish a first response.
+pub(super) struct Metrics {
+    pub series: u32,
+    pub versions: u32,
+    pub rounds: u32,
+    pub exports: u32,
+    pub first: Option<i64>,
+    pub pending: u32,
+}
+pub(super) async fn metrics(c: &mut Db, id: &str) -> Result<Metrics> {
+    let row=sqlx::query("SELECT
+ (SELECT count(DISTINCT series_id) FROM case_files WHERE matter_id=?1 AND source_kind NOT IN ('wechat_paste','email_body')) series,
+ (SELECT count(*) FROM case_files WHERE matter_id=?1) versions,
+ (SELECT count(*) FROM local_opinions o JOIN agent_runs r ON r.id=o.run_id JOIN evidence_manifests e ON e.digest=r.manifest_hash WHERE e.matter_id=?1 AND r.state='succeeded' AND o.replayed=0 AND json_extract(o.question_json,'$.stage')='contract_review') rounds,
+ (SELECT count(*) FROM redline_exports WHERE matter_id=?1) exports,
+ min(CASE WHEN c.state='accepted' AND length(trim(c.receipt))>0 THEN c.dispatched_at END) first,
+ count(CASE WHEN c.state IN ('unknown','sending','queued','accepted') THEN 1 END) pending
+ FROM communications c JOIN review_packages p ON c.package_id=p.id JOIN evidence_manifests e ON e.digest=p.manifest_hash WHERE e.matter_id=?1").bind(id).fetch_one(c).await?;
+    Ok(Metrics {
+        series: row.try_get("series")?,
+        versions: row.try_get("versions")?,
+        rounds: row.try_get("rounds")?,
+        exports: row.try_get("exports")?,
+        first: row.try_get("first")?,
+        pending: row.try_get("pending")?,
+    })
 }

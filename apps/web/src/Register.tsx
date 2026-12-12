@@ -1,6 +1,7 @@
 import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Input,Select,Tag} from 'antd'
-import {commands,type CaseFilter,type Case_Serialize as Case,type Register,type Card_Serialize as Card} from './bindings'
+import {commands,type CaseFilter,type Case_Serialize as Case,type Register,type Card_Serialize as Card} from './Rpc'
+import {Reports} from './Global'
 import {Empty} from 'antd'
 import {CalendarField} from './Desktop'
 import {fmt} from './Lifecycle'
@@ -45,7 +46,7 @@ export function CaseBrowser({open,visible,fallback}:{open:(id:string)=>void,visi
  <Button onClick={()=>{set(emptyFilter);apply(emptyFilter);page(['']);report(undefined)}}>重置</Button></div>
  <div className="bar">
  <Checkbox checked={redact} onChange={e=>mask(e.target.checked)}>脱敏</Checkbox>
- {['csv','md'].map(f=><Button key={f} disabled={busy||form!==filter||!!error&&rows.length===0} onClick={()=>download(f)}>导出 {f==='csv'?'CSV':'Markdown'}</Button>)}
+ <Reports/>{['csv','md'].map(f=><Button key={f} disabled={busy||form!==filter||!!error&&rows.length===0} onClick={()=>download(f)}>导出 {f==='csv'?'CSV':'Markdown'}</Button>)}
  <small>{form!==filter?'请先检索，再导出全部匹配记录。':'按更新时间倒序 · 台账包含所有匹配页'}</small></div>
  {error&&<Alert type="error" message={error}/>}
  {summary&&<div className="hit">受理 {summary.total} 件 · 合同 {summary.series} 系列 · 成功审查 {summary.rounds} 轮 · 有据响应 {summary.responded} 件 · 未响应 {summary.unanswered} 件 · 待核实 {summary.unknown} 件

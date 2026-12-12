@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Drawer, Empty, Input, Popconfirm, Select, Tag } from 'antd';
 import { commands, type Accounts, type Deadline_Serialize as Deadline, type Scope_Serialize as Scope,
-  type ScopeState, type SourceRef, type Message } from './bindings';
+  type ScopeState, type SourceRef, type Message } from './Rpc';
 
 type Actions = { act:(task:()=>Promise<void>)=>Promise<void>, busy:boolean };
 const labels:Record<ScopeState,string> = { unapproved:'待批准', allowed:'已允许', paused:'已暂停', excluded:'已排除' };

@@ -36,7 +36,7 @@ async fn migration_is_repeatable_readers_are_read_only_and_wal_is_live() {
     let (tmp, s) = db().await;
     s.health().await.unwrap();
     let tables: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_chunks_fts%'",
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_chunks_fts%' AND name NOT LIKE 'matter_fts%' AND name NOT LIKE 'case_file_chunks%'",
     )
     .fetch_one(&s.readers)
     .await

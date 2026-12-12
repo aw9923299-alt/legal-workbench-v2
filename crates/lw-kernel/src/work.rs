@@ -200,6 +200,21 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    GlobalSearch {
+        query: String,
+        domain: String,
+        offset: u32,
+    },
+    SearchOriginal {
+        domain: String,
+        id: String,
+        ordinal: u32,
+    },
+    ExportSummaryReport {
+        start: String,
+        end: String,
+        redact: bool,
+    },
     PreviewIntake {
         channel: String,
         content: String,
@@ -378,6 +393,9 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
+    GlobalResults(Vec<GlobalHit>),
+    Summary(SummaryReport),
+    Original(String),
     Intake(IntakePreview),
     OpinionJobs(Vec<AnalysisJob>),
     RetryParams(Selection),
@@ -463,3 +481,29 @@ value!(AnalysisStarted {
     run_id: String
 });
 value!(AnalysisJob{job_id:String,run_id:String,stage:String,stage_label:String,error_message:String,started_at:String,finished_at:Option<String>,matter_id:String,title:String,package_id:Option<String>});
+value!(GlobalHit {
+    domain: String,
+    id: String,
+    matter: String,
+    label: String,
+    title: String,
+    snippet: String,
+    ordinal: u32,
+    total: u32
+});
+value!(SummaryReport {
+    markdown: String,
+    handle: String,
+    hash: String,
+    intake: u32,
+    closed: u32,
+    active: u32,
+    overdue: u32,
+    soon: u32,
+    series: u32,
+    rounds: u32,
+    exports: u32,
+    responded: u32,
+    unanswered: u32,
+    unknown: u32
+});

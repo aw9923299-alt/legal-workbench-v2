@@ -137,7 +137,7 @@ impl Store {
             sha256(&serde_json::to_vec(&(&id, p, version))?),
         )
         .await?;
-        for f in files {
+        for (index, f) in files.into_iter().enumerate() {
             let file = random(&mut t).await?;
             sqlx::query("INSERT OR IGNORE INTO blobs(sha256,byte_size,created_at) VALUES(?,?,?)")
                 .bind(f.hash.as_slice())
@@ -146,7 +146,7 @@ impl Store {
                 .execute(&mut *t)
                 .await?;
             sqlx::query("INSERT INTO case_files(file_id,matter_id,series_id,version_no,filename,blob_hash,parser_kind,page_count,segment_count,created_at,source_kind) VALUES(?1,?2,?1,1,?3,?4,?5,?6,?7,?8,?9)")
- .bind(&file).bind(&id).bind(f.name).bind(f.hash.as_slice()).bind(f.kind).bind(f.pages).bind(f.segments.len() as i64).bind(now).bind(if p.source_channel=="wechat"{"wechat_paste"}else{"email"}).execute(&mut *t).await?;
+ .bind(&file).bind(&id).bind(f.name).bind(f.hash.as_slice()).bind(f.kind).bind(f.pages).bind(f.segments.len() as i64).bind(now).bind(if p.source_channel=="wechat"{"wechat_paste"}else if index==0{"email_body"}else{"email"}).execute(&mut *t).await?;
             for (i, s) in f.segments.into_iter().enumerate() {
                 sqlx::query("INSERT INTO case_segments VALUES(?,?,?,?)")
                     .bind(&file)

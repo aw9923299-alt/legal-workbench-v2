@@ -1,4 +1,4 @@
-# 法务工作台 v2 · M4
+# 法务工作台 v2 · M5 Phase B
 
 在 Apple Silicon Mac 上导入文档，核验知识效力，检索原文，生成带来源的内部意见。守护进程独占写连接。CLI 和 Tauri 通过校验同一 UID 的 Unix 域套接字访问引擎。
 
@@ -8,19 +8,23 @@
 
 [M4 决策](docs/ADR-004-m4-redline-backup-checkpoints.md) · [M4 验收](docs/M4-verification.md) · [备份恢复与 8 项隔离联调](docs/M4-release-runbook.md)
 
-在「事项」或「复核与交付」打开「导出 Word 红线稿」，选择已导入的 DOCX，定位原文并生成只读副本。跳过项请逐条查看对照表。「设置与诊断」提供加密备份、零覆盖演练和外部账本核验。备份排除工作区，恢复时自动撤销旧飞书授权。首次创建检查点后才开启自动补写，离线调试签名密钥仅本次进程有效。正式签名需要显式启用 `--use-keychain` 并单独保管可信外部记录。
+[M5A 决策](docs/ADR-005-m5-workbench-v1-readiness.md) · [M5B 决策](docs/ADR-006-m5b-efficiency-and-ui-polish.md) · [M5B 验收](docs/M5B-verification.md)
+
+按 ⌘K 全局搜索。新建事项时可以粘贴微信或导入邮件，核对后保存，原件需单独授权分析。点顶栏「分析任务」查看进度、取消或重新预览。事项台账可生成默认脱敏的周报、双周报和月报。
+
+在具体事项的「案卷原件」打开「导出 Word 红线稿」，选择已导入的 DOCX，定位原文并生成只读副本。跳过项请逐条查看对照表。「设置与诊断」提供加密备份、零覆盖演练和外部账本核验。备份排除工作区，恢复时自动撤销旧飞书授权。首次创建检查点后才开启自动补写，离线调试签名密钥仅本次进程有效。正式签名需要显式启用 `--use-keychain` 并单独保管可信外部记录。
 
 ## 本机试用
 
 从「今日」查看期限、未分诊来件和待核实交付。在「收件」立案或提交变更提案，在「事项」办件并生成内部意见，进「复核与交付」单独批准和交付。可从「知识与先例」核验制度、PDF 或图片原件。调试启动器使用离线数据，交付动作仍会请求本机认证。飞书 API 外发默认关闭。
 
-双击 [启动M4.command](启动M4.command)，或从仓库根目录运行 `./启动M4.command`。调试包使用隔离的 `.local/m4`，不会自动打开 M0 至 M3 库。关闭窗口后守护进程继续运行，在启动终端按 Ctrl+C 停止。单独打开应用不会自动启动守护进程。手动启动二进制时，给所有进程指定相同的绝对路径 `LW_HOME`，缺省为 `$HOME/.lw-v2`。
+双击 [启动M5B.command](启动M5B.command)，或从仓库根目录运行 `./启动M5B.command`。调试包使用隔离的 `.local/m5b`，不会自动打开历史版本库。关闭窗口后守护进程继续运行，在启动终端按 Ctrl+C 停止。单独打开应用不会自动启动守护进程。手动启动二进制时，给所有进程指定相同的绝对路径 `LW_HOME`，缺省为 `$HOME/.lw-v2`。
 
 首次试用请只选合成材料。另开终端进入仓库根目录，执行以下命令。
 
 ```sh
-export LW_HOME="$PWD/.local/m4"
-export PATH="$PWD/artifacts/m4:$PATH"
+export LW_HOME="$PWD/.local/m5b"
+export PATH="$PWD/artifacts/m5b:$PATH"
 lw status
 cp fixtures/synthetic_corpus_v1/公司制度/01-合作与采购合同审查规范.md "$LW_HOME/vault/workspace/dropzone/"
 lw kb import 01-合作与采购合同审查规范.md
@@ -77,15 +81,15 @@ lw daemon render-launchd
 
 ## 开发与验收
 
-验收文档中的调试包、示例文件及 M3、M4 界面截图保留在本机。新检出的工作区可按下方命令构建 M4 调试包并生成回归截图。
+验收文档中的调试包、示例文件及 各阶段界面截图保留在本机。新检出的工作区可按下方命令构建 M5B 调试包并生成回归截图。
 
 工具链与缓存位于本机忽略目录 `.local/`。命令仅影响当前 shell。新环境需先准备 Apple Command Line Tools、Rust 2024 工具链及 rustfmt、Clippy、Node 和 npm。只有首次准备依赖需要联网，可在授权后单独执行 `CARGO_NET_OFFLINE=false cargo fetch --locked --target aarch64-apple-darwin` 和 `npm ci --no-audit --no-fund`。Tauri CLI 使用项目依赖。
 
 ```sh
 . ./scripts/env.sh
 ./scripts/verify.sh
-./scripts/package-m4.sh
-python3 scripts/smoke.py --window "artifacts/m4/Legal Workbench.app/Contents/MacOS/lw-desktop"
+./scripts/package-m5b.sh
+python3 scripts/smoke.py --window "artifacts/m5b/Legal Workbench.app/Contents/MacOS/lw-desktop"
 ```
 
-验证脚本覆盖离线构建、边界、15 份夹具、格式、Clippy、Rust 测试、真实 UDS、Vitest、类型检查、前端构建与三端 Playwright 业务验收。浏览器使用本机已有的 Chromium，可用 PW_BIN 指向其可执行文件。最后一条在临时库启动内存密钥守护进程，检查 macOS 原生窗口后自动退出。调试包位于 `artifacts/m4/`，未签名、公证或安装到系统目录。调试前端可运行 `npm run tauri -- dev`，需另开终端运行相同 `LW_HOME` 的守护进程。RPC 命令更新后运行 `npm run bindings`，勿手改生成文件。
+验证脚本覆盖离线构建、边界、15 份夹具、格式、Clippy、Rust 测试、真实 UDS、Vitest、类型检查、前端构建与三端 Playwright 业务验收。浏览器使用本机已有的 Chromium，可用 PW_BIN 指向其可执行文件。最后一条在临时库启动内存密钥守护进程，检查 macOS 原生窗口后自动退出。调试包位于 `artifacts/m5b/`，未签名、公证或安装到系统目录。调试前端可运行 `npm run tauri -- dev`，需另开终端运行相同 `LW_HOME` 的守护进程。RPC 命令更新后运行 `npm run bindings`，勿手改生成文件。

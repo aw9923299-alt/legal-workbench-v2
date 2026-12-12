@@ -1,14 +1,14 @@
-import type {Selection_Deserialize as Params} from './bindings'
+import type {Selection_Deserialize as Params} from './Rpc'
 import {Advice} from './Advice'
 import {CalendarField,fatal} from './Desktop'
 import { useEffect,useRef, useState, type ReactNode } from 'react';
-import type {Impact, PageImage, Hit_Serialize as Hit} from './bindings';
-import type { BatchItem as ImportedFile,Preview, SourceRef,SourceRange,Segment,FilePick } from './bindings';
+import type {Impact, PageImage, Hit_Serialize as Hit} from './Rpc';
+import type { BatchItem as ImportedFile,Preview, SourceRef,SourceRange,Segment,FilePick } from './Rpc';
 import { Alert, Checkbox, Modal, Button, Drawer, Empty, Input, Select, Spin, Tabs, Tag } from 'antd';
 import { commands, type Category, type Stage, type Fault as ApiFault, type Role, type AuthorityPool,
   type Version_Serialize as Version, type Metadata_Serialize as Metadata, type Matches_Serialize as Matches,
   type Change_Serialize as Change, type Span, type Excerpt_Serialize as Excerpt, type Detail,
-  type Question, type Claim } from './bindings';
+  type Question, type Claim } from './Rpc';
 
 const categories: Record<Category, string> = {
   statute: '法律法规', company_policy: '公司制度', business_rule: '业务规则',

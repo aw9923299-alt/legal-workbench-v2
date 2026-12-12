@@ -1,11 +1,12 @@
 import {Jobs,Patch} from './Jobs'
-import type {Selection_Deserialize as Params} from './bindings'
+import type {Selection_Deserialize as Params} from './Rpc'
+import {Finder} from './Global'
 import {CalendarField,leave,useDirty,fatal} from './Desktop'
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {Alert,Button,Checkbox,Drawer,Input,Modal,Select,Tag} from 'antd'
 import {CalendarOutlined,InboxOutlined,FolderOpenOutlined,AuditOutlined,ReadOutlined,SettingOutlined,MenuOutlined,RightOutlined,ReloadOutlined} from '@ant-design/icons'
-import {commands,type Fault as ApiFault,type Desk_Serialize as Desk,type Work_Deserialize as Work,type Letter_Serialize as Letter,type Packet_Serialize as Packet,type Card_Serialize as Card,type Proposal,type Case_Serialize as Case,type Dossier_Serialize as Dossier,type PageImage,type Excerpt_Serialize as Excerpt,type SourceRef,type Changes} from './bindings'
-import type {ManualTarget,DeliveryCopy,CaseExport_Serialize as CaseExport,FilePick} from './bindings'
+import {commands,type Fault as ApiFault,type Desk_Serialize as Desk,type Work_Deserialize as Work,type Letter_Serialize as Letter,type Packet_Serialize as Packet,type Card_Serialize as Card,type Proposal,type Case_Serialize as Case,type Dossier_Serialize as Dossier,type PageImage,type Excerpt_Serialize as Excerpt,type SourceRef,type Changes} from './Rpc'
+import type {ManualTarget,DeliveryCopy,CaseExport_Serialize as CaseExport,FilePick} from './Rpc'
 import {Files,CaseEditor,caseLabel} from './Cases'
 import {Preservation,Redline} from './Preservation'
 import {CaseBrowser,Reviews,emptyFilter} from './Register'
@@ -316,7 +317,11 @@ export function Workbench({status,live,messages,disconnect,invalid}:{invalid:str
  ]
  const navigation=<nav><strong>法务工作台</strong>{entries.map((item,i)=>{const Icon=icons[i];return <button key={item} aria-current={i===nav?'page':undefined} onClick={()=>leave(()=>go(i))}><Icon/>{item}</button>})}<button onClick={()=>{setMenu(false);setSettings(true)}}><SettingOutlined/>设置与诊断</button></nav>
  return <div className="shell"><aside>{navigation}</aside>
- <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1><Button className="find" aria-label="全局搜索" disabled>⌘K</Button><Jobs open={id=>leave(()=>open(id))} retry={q=>leave(()=>restart(q))}/><span className="time">{fmt(Date.now()).slice(0,10)}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>leave(()=>current&&nav===2?void act(async()=>{await dossier(current);await refresh()}):go(nav))}/>{(nav===0||nav===2)&&<CaseEditor done={saved}/>}{nav===4&&<Button type="primary" onClick={()=>importData(true)}>导入资料</Button>}</header>
+ <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1><Finder jump={h=>{
+ if(h.domain==='事项'||h.domain==='案卷原件')openCase(h.matter)
+ else if(h.domain==='飞书来信'){dismiss();void act(async()=>{const r=await work({letter:{scope:h.matter,message:h.id,revision:h.ordinal}});if(r.letter)openLetter(r.letter)})}
+ else {dismiss();open(h.id)}
+ }}/><Jobs open={id=>leave(()=>open(id))} retry={q=>leave(()=>restart(q))}/><span className="time">{fmt(Date.now()).slice(0,10)}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>leave(()=>current&&nav===2?void act(async()=>{await dossier(current);await refresh()}):go(nav))}/>{(nav===0||nav===2)&&<CaseEditor done={saved}/>}{nav===4&&<Button type="primary" onClick={()=>importData(true)}>导入资料</Button>}</header>
  {alarm!=null&&<Alert banner type="error" showIcon message={'审计账本第 '+alarm+' 条校验异常，请暂停写入与交付。保留原始数据，只读核对备份及签名检查点，并在设置中重新检查。'}/>}
  {errorView}{areas[nav]}</main>
  <Drawer title="导航" width={260} placement="left" open={menu} destroyOnHidden onClose={()=>setMenu(false)}>{navigation}</Drawer>

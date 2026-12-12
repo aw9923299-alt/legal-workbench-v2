@@ -203,3 +203,26 @@ small{font-size:13px;color:#56657b;line-height:1.65}
 .ranges input{max-width:85px}
 #analysis{scroll-margin-top:96px}
 @media(max-width:900px){.job-copy{display:none}.shell header .jobs{gap:0}.shell header .find{min-width:0}}
+.search-list,.summary-preview{overflow:auto;max-height:54vh;padding:10px 0}
+.search-controls{display:grid;grid-template-columns:minmax(0,1fr) 126px;gap:8px}
+.search-heading,.report-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border:0}
+.search-heading b{margin-right:auto;font-size:13px;color:#556980}
+.search-hit{display:block;text-align:left;width:100%;cursor:pointer;background:white;border:1px solid transparent;border-radius:8px;line-height:1.65;padding:10px;color:#182637;overflow-wrap:anywhere}
+.search-hit small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;color:#52677e}
+.search-hit.active,.search-hit:hover{background:#eff6ff;border-color:#bdd8fc}
+mark{background:#ffe5a1;color:#492e04}
+.source-text,.summary-preview{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9;font-family:inherit}
+.summary-preview{background:#f6f8fc;padding:16px;border-radius:8px}
+.ant-modal-footer .report-tools{justify-content:flex-end}
+@media(max-width:900px){.find-copy{display:none}.shell header h1{font-size:16px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}}
+.ant-alert-info{background:#eff6ff;border-color:#c4def8}
+.ant-alert-success{background:#edf8f1;border-color:#bfdecd}
+.ant-alert-warning{background:#fff8eb;border-color:#f9dba7}
+.ant-alert-error{background:#fff2f0;border-color:#ffd0c9}
+@media(max-width:600px){.ant-modal .summary-preview{max-height:36vh}.report-tools{gap:6px}.report-tools .ant-btn{padding-inline:10px}}
+.fields label.ant-checkbox-wrapper{display:flex;align-items:baseline;gap:0;min-width:0}
+.fields label.ant-checkbox-wrapper>span:last-child{min-width:0;overflow-wrap:anywhere}
+.fields.versions{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:18px}
+.fields.versions .ant-checkbox-wrapper{grid-column:1/-1}
+.fields.versions .ant-select{width:100%}
+@media(max-width:600px){.fields.versions{grid-template-columns:minmax(0,1fr)}}

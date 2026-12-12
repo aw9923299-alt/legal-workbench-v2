@@ -50,6 +50,19 @@ impl Engine {
             .is_some_and(|p| p.send_enabled);
         let native = Arc::new(lw_macos::Native);
         match arg {
+            Work::GlobalSearch {
+                query,
+                domain,
+                offset,
+            } => db.global_search(&query, &domain, offset, now).await,
+            Work::SearchOriginal {
+                domain,
+                id,
+                ordinal,
+            } => db.search_original(&domain, &id, ordinal).await,
+            Work::ExportSummaryReport { start, end, redact } => {
+                db.summary_report(v, &start, &end, redact, now).await
+            }
             Work::PreviewIntake { channel, content } => {
                 return self.preview_intake(&channel, content).await;
             }

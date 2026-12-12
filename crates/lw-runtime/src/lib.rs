@@ -120,9 +120,65 @@ pub fn cassette_key(input: &RunInput, fingerprint: &str, budget_hash: Hash) -> S
 #[derive(Serialize, Deserialize, Default)]
 #[serde(transparent)]
 pub struct CassetteRunner(std::collections::BTreeMap<String, Opinion>);
+// Only an exact old manifest can hit a Phase A key. Never use these
+// pins when launching or recording a new command.
+pub fn historical_replay_pins(stage: Stage) -> (VersionPin, VersionPin) {
+    let mut s: serde_json::Value = serde_json::from_slice(&schema(stage)).unwrap();
+    for field in [
+        "clause_edit_proposals",
+        "authorization_chain",
+        "labor_checks",
+        "timeline",
+        "claim_map",
+    ] {
+        s["properties"].as_object_mut().unwrap().remove(field);
+    }
+    for ty in [
+        "AuthorizationLink",
+        "LaborCheck",
+        "ClauseEditProposal",
+        "EditKind",
+        "DisputeEvent",
+        "ClaimEvidence",
+    ] {
+        s["definitions"].as_object_mut().unwrap().remove(ty);
+    }
+    (
+        pins(stage).0,
+        VersionPin {
+            version: NonEmptyText::new("m1-legal-v1").unwrap(),
+            hash: sha256(&serde_json::to_vec(&s).unwrap()),
+        },
+    )
+}
+fn verify_replay(input: &RunInput) -> Result<()> {
+    let e = input.manifest.evidence();
+    if e.schema.version.as_str() != "m1-legal-v1" {
+        return verify(input);
+    }
+    let (p, s) = historical_replay_pins(input.stage);
+    if e.prompt.version != p.version
+        || e.prompt.hash != p.hash
+        || e.schema.version != s.version
+        || e.schema.hash != s.hash
+        || e.content_hash != sha256(input.context.expose())
+    {
+        return Err(Failure::Invalid);
+    }
+    Ok(())
+}
 impl CassetteRunner {
     pub fn bundled() -> Result<Self> {
-        serde_json::from_str(include_str!("../cassettes/m1.json")).map_err(|_| Failure::Invalid)
+        let mut tape: Self = serde_json::from_str(include_str!("../cassettes/m1.json"))
+            .map_err(|_| Failure::Invalid)?;
+        let historical: Self = serde_json::from_str(include_str!("../cassettes/m5a.json"))
+            .map_err(|_| Failure::Invalid)?;
+        for (key, value) in historical.0 {
+            if tape.0.insert(key, value).is_some() {
+                return Err(Failure::Invalid);
+            }
+        }
+        Ok(tape)
     }
     pub fn record(&mut self, input: &RunInput, value: Opinion) -> Result<()> {
         verify(input)?;
@@ -141,7 +197,7 @@ impl AgentRuntime for CassetteRunner {
         lease: &impl Heartbeat,
         cancel: watch::Receiver<bool>,
     ) -> Result<Opinion> {
-        verify(input)?;
+        verify_replay(input)?;
         if *cancel.borrow() {
             return Err(Failure::Cancelled);
         }
@@ -426,7 +482,7 @@ impl lw_kernel::AgentBackend for CassetteRunner {
             manifest: lw_kernel::EvidenceManifest::freeze(m.evidence().clone(), ())?,
             context: Redacted::new(json.expose().clone()),
         };
-        verify(&input).map_err(|_| Rejected)?;
+        verify_replay(&input).map_err(|_| Rejected)?;
         let result = self
             .0
             .get(&cassette_key(
