@@ -26,7 +26,7 @@ export function Deadlines({act,busy,owner,open}:Actions & {owner:(id:string)=>st
     {rows.map(d=><div className={'row'+(d.overdue?' overdue':'')} key={d.id}>
       <div><strong>{d.title}　{d.due}</strong>　{d.acked&&<Tag>{d.legacy_ack?"待核实是否已履行":"已知悉"}</Tag>}{d.overdue?<Tag color="error">已逾期</Tag>:<Tag color="processing">未履行</Tag>}
         {d.missed&&<Tag color="warning">休眠期间错过提醒</Tag>}
-        <Button type="link" onClick={()=>open(d.matter)}>{owner(d.matter)} · 第 {d.revision} 版</Button>
+        <Button type="link" onClick={()=>open(d.matter)}>{d.case_title||owner(d.matter)} · 第 {d.revision} 版</Button>
         {d.pre&&<span>节前或周末前预提醒　{d.pre}</span>}
       </div>
       {!d.acked&&<Popconfirm title="确认已知悉本版期限？" description="仅记录已阅，提醒和逾期状态保留。" okText="确认知悉" cancelText="取消"

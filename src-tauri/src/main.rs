@@ -95,7 +95,14 @@ async fn import_dropzone_file(filename: String) -> Result<rpc::Change, Fault> {
     }
 }
 #[tauri::command]
-async fn list_knowledge_versions(page: rpc::Page) -> Result<rpc::PageResult<rpc::Version>, Fault> {
+async fn import_dir(sub: String) -> Result<Vec<rpc::BatchItem>, Fault> {
+    match rpc::call(&rpc::home()?, Request::ImportDir(sub)).await? {
+        Response::Batch(v) => Ok(v),
+        _ => Err(Fault::Protocol),
+    }
+}
+#[tauri::command]
+async fn list_knowledge_versions(page: rpc::KnowledgeQuery) -> Result<rpc::KnowledgeList, Fault> {
     match rpc::call(&rpc::home()?, Request::ListKnowledgeVersions(page)).await? {
         Response::Versions(v) => Ok(v),
         _ => Err(Fault::Protocol),
@@ -285,6 +292,7 @@ fn commands() -> Builder<tauri::Wry> {
         ledger,
         import_dropzone_file,
         list_knowledge_versions,
+        import_dir,
         update_knowledge_metadata,
         search_knowledge,
         run_local_opinion,

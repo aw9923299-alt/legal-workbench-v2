@@ -272,6 +272,29 @@ pub struct PageResult<T> {
     pub items: Vec<T>,
     pub next_cursor: Option<String>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct KnowledgeQuery {
+    pub cursor: Option<String>,
+    pub limit: u32,
+    pub group: Option<String>,
+    pub pool: Option<AuthorityPool>,
+}
+impl From<Page> for KnowledgeQuery {
+    fn from(p: Page) -> Self {
+        Self {
+            limit: p.limit,
+            cursor: p.cursor,
+            group: None,
+            pool: None,
+        }
+    }
+}
+impl Default for KnowledgeQuery {
+    fn default() -> Self {
+        Page::default().into()
+    }
+}
+data!(KnowledgeList{items:Vec<Version>,next_cursor:Option<String>,counts:Vec<(String,u32)>});
 impl Page {
     pub fn size(&self) -> Result<i64, crate::PortError> {
         if self.limit == 0

@@ -217,6 +217,33 @@ impl Store {
         }
         Ok(())
     }
+    pub fn preview_dir(&self, v: &Vault, sub: &str) -> Result<lw_kernel::Report> {
+        v.inspect()?;
+        let mut path = v.root.join("workspace/dropzone");
+        if !sub.is_empty() {
+            if !safe(sub) {
+                return Err(Error::Input);
+            }
+            path.push(sub);
+        }
+        let m = path.symlink_metadata()?;
+        if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } {
+            return Err(Error::Denied);
+        }
+        let mut out = vec![];
+        for f in fs::read_dir(path)?.take(1001) {
+            let f = f?;
+            if sub.is_empty() && !f.file_type()?.is_dir() {
+                continue;
+            }
+            out.push(f.file_name().into_string().map_err(|_| Error::Input)?);
+        }
+        if out.len() > 1000 {
+            return Err(Error::Input);
+        }
+        out.sort();
+        Ok(lw_kernel::Report::Directory(out))
+    }
     pub async fn import_dir(
         &self,
         v: &Vault,
@@ -376,6 +403,27 @@ impl Store {
         path: &str,
         now: i64,
     ) -> Result<String> {
+        if let Some(raw) = id.strip_prefix("register.") {
+            let (format, digest) = raw.split_once('.').ok_or(Error::Input)?;
+            if !matches!(format, "csv" | "md") {
+                return Err(Error::Input);
+            }
+            let h: Hash = hex::decode(digest)
+                .map_err(|_| Error::Input)?
+                .try_into()
+                .map_err(|_| Error::Input)?;
+            super::work::require(
+                sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM audit_events WHERE action=? AND object_hash=?)",
+                )
+                .bind(format!("register.{format}"))
+                .bind(h.as_slice())
+                .fetch_one(&self.readers)
+                .await?,
+            )?;
+            independent_copy(v, path, h, &format!(".{format}"))?;
+            return Ok(digest.to_string());
+        }
         let h: Vec<u8> = sqlx::query_scalar("SELECT doc_hash FROM redline_exports WHERE id=?")
             .bind(id)
             .fetch_one(&self.readers)

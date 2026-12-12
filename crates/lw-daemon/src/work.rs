@@ -137,8 +137,24 @@ impl Engine {
                 .cancel_handoff(&comm_id, &reason, uncertain, now)
                 .await
                 .map(|_| Report::Done),
+            Work::ListCases { filter, cursor } => db.list_cases(&filter, &cursor).await,
+            Work::ListCaseLetters { matter_id, cursor } => {
+                db.case_letters(&matter_id, &cursor, now).await
+            }
+            Work::ListReviews {
+                matter_id,
+                bucket,
+                cursor,
+            } => db.list_reviews(&matter_id, &bucket, &cursor).await,
+            Work::PreviewImportDir(sub) => db.preview_dir(v, &sub),
+            Work::ExportRegister {
+                filter,
+                format,
+                redact,
+            } => db.export_register(v, &filter, &format, redact, now).await,
+            Work::ListProposals { matter_id, cursor } => db.proposals(&matter_id, &cursor).await,
             Work::Desk => db.desk(enabled).await.map(Report::Desk),
-            Work::Case(id) => db.dossier(&id, now).await.map(Report::Case),
+            Work::Case(id) => db.dossier(&id, now).await.map(Box::new).map(Report::Case),
             Work::Inbox { filter, cursor } => db.inbox(&filter, &cursor, now).await,
             Work::Action { .. } | Work::Triage { .. } | Work::Proposal { .. } => {
                 db.change(&arg, now).await

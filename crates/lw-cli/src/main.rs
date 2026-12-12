@@ -16,8 +16,11 @@ fn prompt(label: &str) -> Result<String, Fault> {
 async fn verify(id: &str, options: &[&str]) -> Result<Request, Fault> {
     let mut page = lw_rpc::Page::default();
     let v = loop {
-        let Response::Versions(vs) =
-            call(&home()?, Request::ListKnowledgeVersions(page.clone())).await?
+        let Response::Versions(vs) = call(
+            &home()?,
+            Request::ListKnowledgeVersions(page.clone().into()),
+        )
+        .await?
         else {
             return Err(Fault::Protocol);
         };
@@ -172,7 +175,7 @@ async fn parse(args: &[&str]) -> Result<Option<Request>, Fault> {
         ["status"] => Request::Health,
         ["doctor", "--verify-ledger"] => Request::Ledger,
         ["kb", "list"] => Request::ListKnowledgeVersions(Default::default()),
-        ["kb", "list", cursor] => Request::ListKnowledgeVersions(lw_rpc::Page {
+        ["kb", "list", cursor] => Request::ListKnowledgeVersions(lw_rpc::KnowledgeQuery {
             cursor: Some(cursor.to_string()),
             ..Default::default()
         }),

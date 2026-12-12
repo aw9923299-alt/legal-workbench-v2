@@ -345,7 +345,14 @@ impl Store {
             let mut data: serde_json::Value = serde_json::from_slice(p.input.context.expose())?;
             if !snapshot.context.is_empty() {
                 data["authorized_materials"] = json!(snapshot.context);
-                data["coverage"] = json!(snapshot.coverage);
+                // Omitted filenames and their exclusion reasons stay in local audit data.
+                data["coverage"] = json!(
+                    snapshot
+                        .coverage
+                        .iter()
+                        .filter(|r| r.included > 0)
+                        .collect::<Vec<_>>()
+                );
                 data["fact_policy"] = json!(
                     "案件事实只引用实际入选的 fact_id，正式依据只引用现行 sources 中的 chunk_id。覆盖不全的文件仅作片段审查。"
                 );
@@ -508,6 +515,19 @@ impl Store {
         let mut tx = w.begin().await?;
         let now = clock.unix_ms();
         recheck(&mut tx, p, now).await?;
+        // A title-only intake gets its stable ID at queue time, after preview.
+        if p.gate.is_some() {
+            let bound: String =
+                sqlx::query_scalar("SELECT matter_id FROM run_coverage WHERE run_id=?")
+                    .bind(&l.run)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if case_version(&mut tx, Some(&bound)).await?
+                != p.input.manifest.evidence().matter_version
+            {
+                return Err(Error::Conflict);
+            }
+        }
         let (canonical,context):(String,String)=sqlx::query_as("SELECT m.frozen_json,c.context_json FROM evidence_manifests m JOIN opinion_contexts c ON c.manifest_hash=m.digest WHERE m.digest=?")
           .bind(l.manifest.as_slice()).fetch_one(&mut *tx).await?;
         if sha256(canonical.as_bytes()) != l.manifest

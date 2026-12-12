@@ -120,14 +120,63 @@ impl Store {
         page: &lw_kernel::Page,
         now: i64,
     ) -> Result<lw_kernel::PageResult<Version>> {
+        let list = self.knowledge_page(&page.clone().into(), now).await?;
+        Ok(lw_kernel::PageResult {
+            items: list.items,
+            next_cursor: list.next_cursor,
+        })
+    }
+    pub async fn knowledge_page(
+        &self,
+        q: &lw_kernel::KnowledgeQuery,
+        now: i64,
+    ) -> Result<lw_kernel::KnowledgeList> {
+        let page = lw_kernel::Page {
+            limit: q.limit,
+            cursor: q.cursor.clone(),
+        };
         let n = page.size().map_err(|_| Error::Input)?;
-        let rows=sqlx::query("SELECT * FROM knowledge_versions WHERE access_scope='local' AND subject='self' AND jurisdiction='CN' AND id>? ORDER BY id LIMIT ?")
-      .bind(page.cursor.as_deref().unwrap_or("")).bind(n).fetch_all(&self.readers).await?;
+        let group = q.group.as_deref().unwrap_or("");
+        let pool = q
+            .pool
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let sql="WITH versions AS (SELECT *, CASE
+      WHEN superseded_at IS NOT NULL OR pool='historical_only' THEN '历史废止'
+      WHEN pool='verified_current' THEN CASE WHEN available=1 AND role='formal' AND category IN ('company_policy','business_rule','statute') AND valid_from<=?1 AND (valid_until IS NULL OR valid_until>?1) AND length(trim(verified_by))>0 THEN '现行有效' ELSE '历史废止' END
+      WHEN category='contract_template' THEN '模板' WHEN category='internal_precedent' THEN '内部先例' ELSE '待核资料' END bucket
+      FROM knowledge_versions WHERE access_scope='local' AND subject='self' AND jurisdiction='CN' AND (?2='' OR pool=?2))";
+        let mut t = self.readers.begin().await?;
+        let counts = sqlx::query_as(&format!(
+            "{sql} SELECT bucket,count(*) FROM versions GROUP BY bucket"
+        ))
+        .bind(now)
+        .bind(&pool)
+        .fetch_all(&mut *t)
+        .await?;
+        let rows = sqlx::query(&format!(
+            "{sql} SELECT * FROM versions WHERE (?3='' OR bucket=?3) AND id>?4 ORDER BY id LIMIT ?5"
+        ))
+        .bind(now)
+        .bind(pool)
+        .bind(group)
+        .bind(page.cursor.as_deref().unwrap_or(""))
+        .bind(n)
+        .fetch_all(&mut *t)
+        .await?;
         let items = rows
             .iter()
             .map(|r| version(r, now))
             .collect::<Result<Vec<_>>>()?;
-        Ok(page.finish(items, |v| v.meta.version_id.clone()))
+        let r = page.finish(items, |v| v.meta.version_id.clone());
+        Ok(lw_kernel::KnowledgeList {
+            items: r.items,
+            next_cursor: r.next_cursor,
+            counts,
+        })
     }
     pub async fn import_dropzone_file(
         &self,

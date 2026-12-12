@@ -15,10 +15,11 @@ use tokio::{
 
 pub use lw_kernel::{
     Accounts, Ack, Approval, AuthorityPool, Authorization, BackupInput, BackupRecord, BatchItem,
-    Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt, Matches, Message, Metadata,
-    OAuthStart, Page, PageResult, ParagraphHit, ParagraphQuery, Preview, ProofReport, Question,
-    RecoveryPass, RedlinePlan, RedlineResult, Report, RestoreInput, Role, Scope, ScopeState,
-    Search, Selection, SourceRef, Stage, Version, Work,
+    Callback, Category, Change, Deadline, Detail, DrillReport, Excerpt, KnowledgeList,
+    KnowledgeQuery, Matches, Message, Metadata, OAuthStart, Page, PageResult, ParagraphHit,
+    ParagraphQuery, Preview, ProofReport, Question, RecoveryPass, RedlinePlan, RedlineResult,
+    Report, RestoreInput, Role, Scope, ScopeState, Search, Selection, SourceRef, Stage, Version,
+    Work,
 };
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DirectChat {
@@ -75,7 +76,7 @@ pub enum Request {
     Vault,
     Ledger,
     ImportDropzoneFile(String),
-    ListKnowledgeVersions(Page),
+    ListKnowledgeVersions(KnowledgeQuery),
     UpdateKnowledgeMetadata(Metadata),
     SearchKnowledge(Search),
     RebuildFts,
@@ -197,7 +198,7 @@ pub enum Response {
     Ledger(LedgerStatus),
     Error(Fault),
     Changed(Change),
-    Versions(PageResult<Version>),
+    Versions(KnowledgeList),
     Matches(Matches),
     Rebuilt(u32),
     Opinion(Box<Detail>),

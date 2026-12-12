@@ -196,6 +196,13 @@ impl Snapshot {
         mut meta: Value,
         reason: &str,
     ) -> Result<()> {
+        let parent_key = meta
+            .get("source")
+            .map(|s| serde_json::from_value::<SourceRef>(s.clone()))
+            .transpose()?
+            .map(|source| serde_json::to_vec(&source))
+            .transpose()?
+            .map(|s| hex::encode(sha256(&s)));
         let total = parts.len() as u32;
         if self.coverage.iter().any(|c| c.key == key) {
             return Err(Error::Input);
@@ -243,6 +250,7 @@ impl Snapshot {
         }
         self.coverage.push(lw_kernel::Coverage {
             key,
+            parent_key,
             name,
             message: None,
             summary: String::new(),
@@ -333,6 +341,7 @@ pub(crate) async fn collect(c: &mut SqliteConnection, selection: &Selection) -> 
         result.facts.insert(fact.clone());
         result.coverage.push(lw_kernel::Coverage {
             key: key.clone(),
+            parent_key: None,
             name: s.message.clone(),
             message: Some(s.clone()),
             summary: m.body.chars().take(120).collect(),

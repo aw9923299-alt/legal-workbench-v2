@@ -1,4 +1,4 @@
-"""Check M0 through M4 dependency direction, generated contracts and immutable test data."""
+"""Check M0 through M5 dependency direction, generated contracts and immutable test data."""
 import hashlib
 import json
 import re
@@ -85,9 +85,11 @@ require(hashlib.sha256((ROOT/"crates/lw-storage/migrations/0004_m3_reviews_dispa
 m4=(ROOT/"crates/lw-storage/migrations/0005_m4_redline_backup_and_checkpoints.sql").read_text()
 require("PRAGMA user_version = 5" in m4 and m4.count("CREATE TABLE ")==m4.count(") STRICT;")==4,"M4 schema")
 require(hashlib.sha256((ROOT/"crates/lw-storage/migrations/0005_m4_redline_backup_and_checkpoints.sql").read_bytes()).hexdigest()=="0c7b21ec74849b8b7e30e356dcd6996d607d5cf81b8837f3dc4329509abde9bb","M4 migration changed")
-for path in sorted((ROOT/"crates/lw-storage/migrations").glob("00*.sql")):
+steps = sorted((ROOT / "crates/lw-storage/migrations").glob("00*.sql"))
+require([int(path.name[:4]) for path in steps] == list(range(1,11)), "expected consecutive migrations 0001–0010")
+for path in steps:
     n=int(path.name[:4])
     if n>5:
         sql=path.read_text()
         require(f"PRAGMA user_version = {n};" in sql and sql.count("CREATE TABLE ")==sql.count(") STRICT;"),path.name)
-print("Workspace boundaries, M0–M4 pins, 15 fixture hashes, RFC and STRICT migrations verified.")
+print("Workspace boundaries, M0–M4 pins, 15 fixture hashes, RFC and STRICT migrations through M5 v10 verified.")

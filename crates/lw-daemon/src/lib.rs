@@ -460,7 +460,7 @@ impl Engine {
             }
             Request::ListKnowledgeVersions(page) => self
                 .db
-                .list_knowledge_versions(&page, now)
+                .knowledge_page(&page, now)
                 .await
                 .map(Response::Versions),
             Request::ImportDropzoneFile(n) => {

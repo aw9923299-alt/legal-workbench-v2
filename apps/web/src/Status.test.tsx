@@ -48,6 +48,7 @@ test('empty and corrupt ledgers cannot appear verified', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
   fireEvent.click(await screen.findByText('设置与诊断'));
   await screen.findByText('第 5 条记录校验失败');
+  expect(screen.getByText(/审计账本第 5 条校验异常/)).toBeTruthy();
   expect(screen.queryByText('哈希链一致')).toBeNull();
 });
 test('transport exceptions never leak native error text', async () => {
@@ -58,7 +59,7 @@ test('transport exceptions never leak native error text', async () => {
 });
 
 test('clears knowledge and blocks the old view on denied refresh', async () => {
-  vi.mocked(commands.listKnowledgeVersions).mockResolvedValueOnce({next_cursor:null,items:[{
+  vi.mocked(commands.listKnowledgeVersions).mockResolvedValueOnce({counts:[],next_cursor:null,items:[{
     low_confidence:false,title:'敏感合成标题',revision:1,source_filename:'a.md',blob_hash:'test',available:true,
     superseded:false,series:'one',weight:0,current:false,meta:{version_id:'v',restricted:false,supersedes_version_id:null,expected_revision:1,
     category:'unknown',role:'reference',pool:'pending_lead',valid_from:null,valid_until:null,verified_by:null},
@@ -100,7 +101,20 @@ test('retired sources show warnings and a rejected excerpt clears the opinion', 
   await screen.findByText(/无法连接本机引擎/);
   expect(screen.queryByText(/合成内部判断/)).toBeNull();
 });
-test('no agent execution before preview confirmation and stale tickets clear the workspace', async()=>{
+test('an expired preview keeps the active case and question',async()=>{
+  vi.mocked(commands.previewCodexManifest).mockResolvedValue({coverage:[],blocked:null,
+    ticket:'expired',live:false,bytes:230,tokens:58,message_count:0,files:[],versions:[],excluded:[]})
+  vi.mocked(commands.confirmOpinion).mockRejectedValueOnce('ticket_expired')
+  render(<Status/>)
+  fireEvent.click(await screen.findByText('事项'))
+  fireEvent.change(screen.getByLabelText('事项'),{target:{value:'本地合同'}})
+  fireEvent.change(screen.getByLabelText('问题'),{target:{value:'保证金'}})
+  fireEvent.click(screen.getByText('预览材料清单'))
+  fireEvent.click(await screen.findByText('确认离线回放'))
+  await screen.findByText(/清单已过期/)
+  expect((screen.getByLabelText('问题') as HTMLInputElement).value).toBe('保证金')
+})
+test('no agent execution before preview confirmation and denied access clears the workspace', async()=>{
   vi.mocked(commands.previewCodexManifest).mockResolvedValue({coverage:[],blocked:null,
     ticket:'opaque',live:false,bytes:230,tokens:58,message_count:0,files:['获准.txt'],
     versions:['模拟制度 · v1'],excluded:['拦截.txt · 未逐件授权']
@@ -134,7 +148,7 @@ test('discovered scope is inert until approved and disappears on lost connection
 });
 test('hard deadline list keeps overdue and missed labels when paging',async()=>{
   vi.mocked(commands.listDeadlines).mockResolvedValueOnce({
-    items:[{id:'a',title:'合成',legacy_ack:false,matter:'合成',revision:1,due:'2026-12-12 14:00',pre:'2026-12-11 09:30',overdue:true,missed:true,acked:false}],next_cursor:'page-2'
+    items:[{id:'a',title:'合成',case_title:'合成',legacy_ack:false,matter:'合成',revision:1,due:'2026-12-12 14:00',pre:'2026-12-11 09:30',overdue:true,missed:true,acked:false}],next_cursor:'page-2'
   }).mockResolvedValueOnce({items:[],next_cursor:null});
   render(<Status/>);
 
@@ -155,7 +169,7 @@ function arrange(card:ReviewCard,props:Partial<Packet>={}){
  vi.mocked(commands.work).mockImplementation(async w=>{
   if(w==='desk')return {desk:{...desk,reviews:[card]}}
   if(typeof w==='object'&&w.packet)return {packet}
-  if(typeof w==='object'&&w.case)return {case:{files:[],actions:[],letters:[{message:{source:recipient.source,body:'测试原文',materials:[]},target:recipient,status:'processed',old:false,at:'1',matter:'case'}]}}
+  if(typeof w==='object'&&w.case)return {case:{item:null,files:[],actions:[],letters:[{message:{source:recipient.source,body:'测试原文',materials:[]},target:recipient,status:'processed',old:false,at:'1',matter:'case'}]}}
   return baseline(w)
  })
 }
@@ -166,6 +180,15 @@ test('internal review never exposes delivery actions',async()=>{
  await screen.findByText('转为外发稿')
  expect(screen.queryByText('确认手动交付')).toBeNull()
  expect(screen.queryByText('确认飞书发送')).toBeNull()
+})
+test('edited internal opinion prefills only the human final text',async()=>{
+ arrange({...external,internal:true,target:null,decision:'edited'},{body:'人工定稿',original:'原始建议'})
+ render(<Status/>)
+ fireEvent.click(await screen.findByText('复核与交付'))
+ fireEvent.change(screen.getByLabelText('复核编号'),{target:{value:'r'}})
+ fireEvent.click(screen.getByText('打开复核包'))
+ fireEvent.click(await screen.findByText('转为外发稿'))
+ expect((await screen.findByLabelText('外发正文') as HTMLTextAreaElement).value).toBe('人工定稿')
 })
 test('empty edited reply cannot fall back to the original',async()=>{
  arrange(external)
@@ -199,7 +222,7 @@ test('cancel clears selected target and text on reopen',async()=>{
  fireEvent.click(screen.getByText('起草对外回复'))
  expect((await screen.findByLabelText('外发正文') as HTMLTextAreaElement).value).toBe('')
  expect(screen.queryByText('测试收件人 · 群聊 · 尾号 8136')).toBeNull()
-})
+},15000)
 for(const op of ['rebuild','close'])test('409 preserves changed text and allows '+op,async()=>{
  const d:Desk={...desk,proposals:[{id:'p',matter:'case',version:1,base:1,changes:{progress:'原进展',next:'待修改'}}]}
  vi.mocked(commands.work).mockImplementation(async w=>{

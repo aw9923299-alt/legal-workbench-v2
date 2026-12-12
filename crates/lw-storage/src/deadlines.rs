@@ -19,7 +19,7 @@ impl Store {
                 (a.parse().map_err(|_| Error::Input)?, k)
             }
         };
-        let rows=sqlx::query("SELECT id,matter_id,revision,title,due_at,acked_at IS NOT NULL legacy,acknowledged_at IS NOT NULL AS acked,EXISTS(SELECT 1 FROM deadline_notifications WHERE deadline_id=d.id AND deadline_revision=d.revision AND missed_during_sleep=1 AND suppressed=0) missed FROM deadlines d WHERE active=1 AND kind='hard' AND (due_at,id)>(?,?) ORDER BY due_at,id LIMIT ?")
+        let rows=sqlx::query("SELECT id,matter_id,revision,title,(SELECT title FROM legal_matters WHERE id=d.matter_id) case_title,due_at,acked_at IS NOT NULL legacy,acknowledged_at IS NOT NULL AS acked,EXISTS(SELECT 1 FROM deadline_notifications WHERE deadline_id=d.id AND deadline_revision=d.revision AND missed_during_sleep=1 AND suppressed=0) missed FROM deadlines d WHERE active=1 AND kind='hard' AND (due_at,id)>(?,?) ORDER BY due_at,id LIMIT ?")
  .bind(at).bind(key).bind(p.size().map_err(|_|Error::Input)?).fetch_all(&self.readers).await?;
         let mut items: Vec<(i64, Deadline)> = vec![];
         let mut cursor = None;
@@ -34,6 +34,7 @@ impl Store {
             items.push((
                 due,
                 Deadline {
+                    case_title: r.try_get("case_title")?,
                     id: r.try_get("id")?,
                     matter: r.try_get("matter_id")?,
                     revision: r.try_get("revision")?,

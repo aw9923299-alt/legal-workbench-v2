@@ -28,6 +28,17 @@ async fn main() -> Result<(), lw_rpc::Fault> {
     {
         return Err(lw_rpc::Fault::Denied);
     }
+    if std::env::args().any(|a| a == "--m5-stress") {
+        use lw_kernel::Clock;
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&home)?;
+        let now = lw_macos::SystemClock.unix_ms();
+        let db = lw_storage::Store::open(&home.join("engine.sqlite"), now)
+            .await
+            .unwrap();
+        let v = lw_storage::Vault::open(&home.join("vault")).unwrap();
+        db.sim_m5_load(&v, now).await.unwrap();
+    }
     let mut daemon = lw_daemon::Daemon::bind(
         &lw_rpc::home()?,
         &lw_macos::SystemClock,

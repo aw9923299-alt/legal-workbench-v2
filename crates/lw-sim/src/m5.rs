@@ -116,6 +116,15 @@ pub async fn files(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) ->
                 end: 3,
                 omit: false,
             }]);
+            let mut omit = sel.clone();
+            omit.ranges.as_mut().unwrap()[0].omit = true;
+            let (excluded, local) = preview(omit).await?;
+            assert_eq!(local.coverage[0].included, 0);
+            assert!(
+                !std::str::from_utf8(excluded.input().context.expose())
+                    .unwrap()
+                    .contains("合成20页.pdf")
+            );
             let (p, r) = preview(sel).await?;
             assert_eq!(r.coverage[0].included, 2);
             let frozen = p.confirm()?;
@@ -313,5 +322,112 @@ pub async fn handoff(db: &Store, v: &Vault, dir: &std::path::Path, c: &Virtual) 
         }
     }
     db.publish_deliveries(v).await?;
+    Ok(())
+}
+
+pub async fn pages(seed: u64) -> Result<()> {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir()?;
+    let now = 1797000000000 + seed as i64 % 10000;
+    let db = Store::open(&dir.path().join("engine"), now).await?;
+    let v = Vault::open(&dir.path().join("vault"))?;
+    db.sim_m5_load(&v, now).await?;
+    let q = CaseFilter {
+        query: "压力供应商".into(),
+        category: "".into(),
+        risk: "".into(),
+        state: "".into(),
+        start: "".into(),
+        end: "".into(),
+    };
+    let mut peak = 0;
+    let mut frame = |bytes: Vec<u8>| {
+        peak = peak.max(bytes.len() + 128);
+        assert!(peak < 2 * 1024 * 1024)
+    };
+    frame(serde_json::to_vec(&db.desk(false).await?)?);
+    frame(serde_json::to_vec(&db.dossier("bulk120", now).await?)?);
+    let mut cursor = String::new();
+    let mut ids = vec![];
+    loop {
+        let r = db.list_cases(&q, &cursor).await?;
+        frame(serde_json::to_vec(&r)?);
+        let Report::Cases { items, next } = r else {
+            panic!()
+        };
+        ids.extend(items.into_iter().map(|a| a.id));
+        if next.is_empty() {
+            break;
+        }
+        cursor = next;
+    }
+    assert_eq!(
+        (ids.len(), ids.iter().collect::<BTreeSet<_>>().len()),
+        (120, 120)
+    );
+    cursor.clear();
+    let mut letters = BTreeSet::new();
+    loop {
+        let r = db.case_letters("bulk120", &cursor, now).await?;
+        frame(serde_json::to_vec(&r)?);
+        let Report::Letters { items, next } = r else {
+            panic!()
+        };
+        for l in items {
+            assert!(letters.insert(l.message.source.message))
+        }
+        if next.is_empty() {
+            break;
+        }
+        cursor = next;
+    }
+    assert_eq!(letters.len(), 500);
+    let mut k = KnowledgeQuery {
+        limit: 25,
+        ..Default::default()
+    };
+    let mut versions = BTreeSet::new();
+    loop {
+        let p = db.knowledge_page(&k, now).await?;
+        frame(serde_json::to_vec(&p)?);
+        for item in p.items {
+            assert!(versions.insert(item.meta.version_id))
+        }
+        k.cursor = p.next_cursor;
+        if k.cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(versions.len(), 75);
+    k.group = Some("模板".into());
+    let templates = db.knowledge_page(&k, now).await?;
+    assert_eq!(templates.items[0].title, "第三页采购模板");
+    assert_eq!(templates.counts.iter().map(|(_, n)| n).sum::<u32>(), 75);
+    for format in ["csv", "md"] {
+        let Report::Register(r) = db.export_register(&v, &q, format, false, now).await? else {
+            panic!()
+        };
+        assert_eq!((r.total, r.unanswered), (120, 120));
+        let dest = dir.path().join(format!("台账.{format}"));
+        db.save_delivery_copy(&v, &r.handle, dest.to_str().unwrap(), now)
+            .await?;
+        let raw = std::fs::read_to_string(dest)?;
+        let extracted: Vec<_> = raw
+            .lines()
+            .filter_map(|l| {
+                if format == "csv" {
+                    l.strip_prefix('"')?.split('"').next()
+                } else {
+                    l.strip_prefix('|')?.split('|').next()
+                }
+            })
+            .filter(|s| s.starts_with("bulk"))
+            .collect();
+        assert_eq!(extracted, ids);
+    }
+    assert!(db.verify_ledger().await?.first_invalid.is_none());
+    if seed == 0 {
+        println!("M5 stress unique=120/500/75 peak_with_envelope_allowance={peak} register=csv+md")
+    }
     Ok(())
 }

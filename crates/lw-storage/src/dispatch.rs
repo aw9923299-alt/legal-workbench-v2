@@ -4,7 +4,7 @@ use serde_json::Value;
 use sqlx::{Connection, Row, SqliteConnection as Db};
 
 pub(super) async fn cards(c: &mut Db, id: Option<&str>) -> Result<Vec<Card>> {
-    let rows=sqlx::query("SELECT p.*,e.matter_id,m.title,r.decision,c.state,c.id comm,c.delivery_mode FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN legal_matters m ON m.id=e.matter_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE m.owner='self' AND (?1 IS NULL OR p.id=?1) ORDER BY c.state='unknown' DESC,p.rowid DESC").bind(id).fetch_all(c).await?;
+    let rows=sqlx::query("SELECT p.*,e.matter_id,m.title,r.decision,c.state,c.id comm,c.delivery_mode FROM review_packages p JOIN evidence_manifests e ON e.digest=p.manifest_hash JOIN legal_matters m ON m.id=e.matter_id LEFT JOIN review_records r ON r.package_id=p.id LEFT JOIN communications c ON c.review_id=r.id WHERE m.owner='self' AND (?1 IS NULL OR p.id=?1) ORDER BY c.state='unknown' DESC,p.rowid DESC LIMIT 12").bind(id).fetch_all(c).await?;
     let mut v = vec![];
     for r in rows {
         let target = r
@@ -29,7 +29,7 @@ pub(super) async fn cards(c: &mut Db, id: Option<&str>) -> Result<Vec<Card>> {
     }
     Ok(v)
 }
-async fn card(c: &mut Db, id: &str) -> Result<Card> {
+pub(super) async fn card(c: &mut Db, id: &str) -> Result<Card> {
     cards(c, Some(id)).await?.pop().ok_or(Error::Input)
 }
 fn text(s: &str) -> Result<NonEmptyText> {
@@ -764,7 +764,19 @@ fn delivery_markdown(v: &Vault, r: &sqlx::sqlite::SqliteRow) -> Result<String> {
     }
 }
 pub(super) async fn verify_delivery_archives(c: &mut Db, v: &Vault) -> Result<()> {
-    let rows=sqlx::query("SELECT c.*,r.actor,r.decided_at,p.target_json,coalesce((SELECT lower(hex(copy_hash)) FROM delivery_links WHERE review_package_id=p.id),'') copy_hash,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NOT NULL AND c.reconciled_at IS NOT NULL").fetch_all(c).await?;
+    let attachment = if sqlx::query_scalar::<_, u32>("PRAGMA user_version")
+        .fetch_one(&mut *c)
+        .await?
+        >= 9
+    {
+        "coalesce((SELECT lower(hex(copy_hash)) FROM delivery_links WHERE review_package_id=p.id),'')"
+    } else {
+        "''"
+    };
+    let query = format!(
+        "SELECT c.*,r.actor,r.decided_at,p.target_json,{attachment} copy_hash,coalesce((SELECT group_concat(x.version_id||' / '||x.chunk_id||' / '||hex(x.text_sha256),char(10) ORDER BY x.chunk_id) FROM opinion_citations x JOIN review_packages b ON b.artifact_id=x.artifact_id WHERE b.id=p.derived_from_package_id),'无') refs FROM communications c JOIN review_records r ON r.id=c.review_id JOIN review_packages p ON p.id=c.package_id WHERE c.state='accepted' AND c.archived_at IS NOT NULL AND c.reconciled_at IS NOT NULL"
+    );
+    let rows = sqlx::query(&query).fetch_all(c).await?;
 
     for r in rows {
         let h = sha256(delivery_markdown(v, &r)?.as_bytes());

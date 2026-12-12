@@ -57,6 +57,7 @@ fn first() -> Page {
 }
 async fn scenario(seed: u64) -> Result<()> {
     m3::simulate(seed).await?;
+    m5::pages(seed).await?;
     let c = Virtual(
         Arc::new(AtomicI64::new(1797000000000)),
         Arc::new(AtomicU64::new(seed)),
@@ -480,7 +481,7 @@ async fn run(start: u64, n: u64) {
         .await;
     println!(
         "seeds={n} first={start} passed={n} invariants={} deadlines={} elapsed_ms={}",
-        14 * n,
+        18 * n,
         2001 * n,
         t.elapsed().as_millis()
     );

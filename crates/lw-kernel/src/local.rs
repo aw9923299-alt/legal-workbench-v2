@@ -79,10 +79,10 @@ value!(FilePick {
     version: u32,
     auth_version: u32
 });
-value!(Coverage{key:String,name:String,message:Option<SourceRef>,summary:String,total:u32,included:u32,start:u32,end:u32,excluded:String});
+value!(Coverage{key:String,parent_key:Option<String>,name:String,message:Option<SourceRef>,summary:String,total:u32,included:u32,start:u32,end:u32,excluded:String});
 value!(Selection{ranges:Option<Vec<SourceRange>>,case_files:Option<Vec<FilePick>>,replace_ticket:Option<String>,matter_id:Option<String>,question:Question,messages:Vec<SourceRef>,references:Vec<String>});
 value!(Preview{coverage:Vec<Coverage>,blocked:Option<String>,ticket:String,message_count:u32,files:Vec<String>,versions:Vec<String>,excluded:Vec<String>,bytes:u32,tokens:u32,live:bool});
-value!(Deadline{title:String,legacy_ack:bool,id:String,matter:String,revision:u32,due:String,pre:Option<String>,overdue:bool,missed:bool,acked:bool});
+value!(Deadline{case_title:String,title:String,legacy_ack:bool,id:String,matter:String,revision:u32,due:String,pre:Option<String>,overdue:bool,missed:bool,acked:bool});
 value!(Ack {
     id: String,
     revision: u32

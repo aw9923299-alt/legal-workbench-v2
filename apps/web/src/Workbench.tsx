@@ -5,13 +5,14 @@ import {commands,type Fault as ApiFault,type Desk_Serialize as Desk,type Work_De
 import type {ManualTarget,DeliveryCopy,CaseExport_Serialize as CaseExport,FilePick} from './bindings'
 import {Files,CaseEditor,caseLabel} from './Cases'
 import {Preservation,Redline} from './Preservation'
+import {CaseBrowser,Reviews,emptyFilter} from './Register'
 import {Personal,Deadlines} from './Local'
 import {Workspace,EvidenceDrawer,pageFor,Product} from './Workspace'
 
 const entries=['今日','收件','事项','复核与交付','知识与先例']
 const icons=[CalendarOutlined,InboxOutlined,FolderOpenOutlined,AuditOutlined,ReadOutlined]
-const buckets=['待审意见','待审外发','补件与驳回','交付待核实','已交付台账']
-const filters=new Map([['pending','待判断'],['supplement','补充材料'],['processed','已处理'],['ignored','已忽略'],['attention','需介入']])
+const buckets=['待审意见','待审外发','补件与驳回','交付待核实','已交付台账','已审内稿']
+const filters=new Map([['','全部'],['pending','待判断'],['supplement','补充材料'],['processed','已处理'],['ignored','已忽略'],['attention','需介入']])
 const states=new Map([['unknown','待核实'],['accepted','已交付'],['queued','待回填'],['sending','交付中'],['not_sent','未送出'],['rejected','已驳回'],['needs_information','待补件'],['as_is','原样批准'],['edited','修改后批准']])
 const empty={progress:'',next:''}
 const same=(a:SourceRef,b:SourceRef)=>a.scope===b.scope&&a.message===b.message&&a.revision===b.revision
@@ -44,13 +45,35 @@ function Fields({value,onChange}:{value:Changes,onChange:(c:Changes)=>void}){
 function Queue({title,children,none}:{title:string,children:ReactNode,none:boolean}){
  return <section><h2>{title}</h2>{none?<p className="time">暂无{title}</p>:children}</section>
 }
-export function Workbench({status,live,messages,disconnect}:{status:ReactNode,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void}){
+export function Workbench({status,live,messages,disconnect,invalid}:{invalid:string|null,status:ReactNode,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void}){
  const inboxRequest=useRef(0)
  const [nav,setNav]=useState(0),[menu,setMenu]=useState(false),[settings,setSettings]=useState(false)
+ const [alarm,warn]=useState(invalid)
+ const [attention,showAttention]=useState(false)
+ async function findLinked(title:string){
+  let cursor='',match=''
+  do{
+   const batch=(await work({list_cases:{filter:{...emptyFilter,state:'open',query:title},cursor}})).cases
+   if(!batch)break
+   for(const c of batch.items){
+    if(c.title!==title)continue
+    if(match)throw 'conflict'
+    match=c.id
+   }
+   cursor=batch.next
+  }while(cursor)
+  if(!match)throw 'conflict'
+  return match
+ }
+ const [matchesCases,suggest]=useState<Case[]>([])
+ const [letterPages,paging]=useState(['']),[later,nextPage]=useState('')
+ const lastCase=useRef(''),loadSeq=useRef(0),searchSeq=useRef(0)
  const [desk,setDesk]=useState<Desk>({cases:[],proposals:[],reviews:[],api:false})
  const [letter,setLetter]=useState<Letter>(),[letters,setLetters]=useState<Letter[]>([]),[filter,setFilter]=useState('pending'),[cursor,setCursor]=useState('')
  const [picks,pickFiles]=useState<FilePick[]>([])
  const [current,pick]=useState(''),[data,setData]=useState<Dossier>(),[selected,setSelected]=useState<SourceRef[]>([])
+ const [additional,append]=useState<Proposal[]>([]),[moreProposals,proceed]=useState('')
+ const [caseProposals,propose]=useState<Proposal[]>([]),[related,updateRelated]=useState<Case>()
  const [proposal,setProposal]=useState<Proposal>(),[changes,modify]=useState(empty),[conflict,setConflict]=useState(false)
  const [ packet,setPacket]=useState<Packet>(),[tab,setTab]=useState(0),[deep,setDeep]=useState('')
  const [local,manual]=useState<ManualTarget>(),[exports,exportList]=useState<CaseExport[]>([]),[copy,bindCopy]=useState<DeliveryCopy>()
@@ -60,10 +83,28 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  const [title,name]=useState(''),[file,setFile]=useState(''),[action,label]=useState('')
  const [editing,edit]=useState(false),[body,write]=useState(''),[reason,note]=useState(''),[checked,check]=useState(false),[sentAt,setSentAt]=useState(''),[matches,hits]=useState<string[]>()
  const [busy,pending]=useState(0),[error,fail]=useState(''),[excerpt,setExcerpt]=useState<Excerpt>(),[page,setPage]=useState<PageImage|null>()
- const active=desk.cases.find(m=>m.id===current)
+ const active=current?(data?.item?.id===current?data.item:desk.cases.find(m=>m.id===current)):undefined
+ const choices=[...desk.cases,...matchesCases.filter(m=>!desk.cases.some(x=>x.id===m.id))]
+ async function lookupCases(query:string){
+  const token=++searchSeq.current
+  const matches=(await work({list_cases:{filter:{...emptyFilter,state:'open',query},cursor:''}})).cases
+  if(token===searchSeq.current)suggest(matches?.items||[])
+ }
  const p=packet?.card
  const locked=busy>0
- const activeProposal=desk.cases.find(m=>m.id===proposal?.matter)
+ const activeProposal=related?.id===proposal?.matter?related:desk.cases.find(m=>m.id===proposal?.matter)
+ async function relatedCase(id:string){
+  const d=(await work({case:id})).case?.item
+  if(d)updateRelated(d)
+ }
+ async function loadProposals(id:string,cursor=''){
+  const batch=(await work({list_proposals:{matter_id:id,cursor}})).proposals
+  if(batch){
+   if(id)propose(old=>cursor?[...old,...batch.items]:batch.items)
+   else append(old=>cursor?[...old,...batch.items]:[])
+   proceed(batch.next)
+  }
+ }
  const errorView=error&&<Alert showIcon type="error" message={error} closable onClose={()=>fail('')}/>
  async function act(fn:()=>Promise<void>){
   pending(n=>n+1);fail('')
@@ -71,13 +112,19 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
    const k=String(e)
    if(typeof e==="object"&&e&&"ambiguous" in e)fail("同名事项，请选择具体案卷再操作。")
    else if(/denied|401|403/i.test(k))disconnect('denied')
-   else if(['unavailable','protocol','timeout'].includes(k)||!Object.hasOwn(messages,k))disconnect('unavailable')
+   else if(['unavailable','protocol'].includes(k)||!Object.hasOwn(messages,k))disconnect('unavailable')
    else fail(messages[k as Fault])
   }finally{pending(n=>n-1)}
  }
- async function refresh(){
+ async function refresh(destination=nav){
   const d=(await work('desk')).desk
-  if(d)setDesk(d)
+  if(d){setDesk(d);append([]);if(!current)proceed(d.proposals.length===12?d.proposals.at(-1)!.id:'')}
+  if(current&&nav===2)await loadProposals(current)
+  if(destination===0){
+   const intervention=(await work({inbox:{filter:'attention',cursor:''}})).inbox
+   showAttention(!!intervention?.items.length)
+  }
+  if(proposal)await relatedCase(proposal.matter)
  }
  async function inbox(group=filter,after=''){
   const seq=++inboxRequest.current
@@ -85,9 +132,14 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   if(!r||seq!==inboxRequest.current)return
   setLetters(old=>after?[...old,...r.items]:r.items);setCursor(r.next)
  }
- async function dossier(id:string){
-  const d=(await work({case:id})).case
-  setData(d);return d
+ async function dossier(id:string,stack=lastCase.current===id?letterPages:['']){
+  const seq=++loadSeq.current
+  const [d,mail]=await Promise.all([work({case:id}),work({list_case_letters:{matter_id:id,cursor:stack.at(-1)||''}})])
+  if(seq!==loadSeq.current)return
+  const r=d.case
+  if(r&&mail.letters)r.letters=mail.letters.items
+  nextPage(mail.letters?.next||'');paging(stack);lastCase.current=id
+  setData(r);await loadProposals(id);return r
  }
  function cancel(){
   manual(undefined);bindCopy(undefined);exportList([]);target(undefined);setParent(undefined);setPrevious(undefined);setReply('');compose(false);fail('')
@@ -99,8 +151,8 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   cancel();closePacket();setLetter(undefined);setProposal(undefined);setExcerpt(undefined);setPage(undefined);setSettings(false);setSelected([]);pickFiles([]);setFile('');name('');label('');modify(empty)
  }
  function go(i:number){
-  ++inboxRequest.current;dismiss();setMenu(false);setNav(i);setFilter('pending');setTab(0);setLetters([]);setCursor('');pick('');setData(undefined)
-  void act(async()=>{await refresh();if(i<2)await inbox('pending')})
+  ++inboxRequest.current;dismiss();setMenu(false);setNav(i);if(i===0){setFilter('pending');setLetters([]);setCursor('');proceed('')}pick('');setData(undefined);++loadSeq.current
+  void act(async()=>{await refresh(i);if(i===0||i===1&&(!letters.length||nav===0||nav===1))await inbox(i===0?'pending':filter)})
  }
  function openCase(id:string){
   dismiss();pick(id);setNav(2);setData(undefined);void act(async()=>{await dossier(id)})
@@ -114,12 +166,12 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
   const deepLink=()=>{const id=window.location.hash.match(/^#review\/([\w-]+)$/)?.[1];if(id){setNav(3);open(id)}}
   void act(async()=>{await Promise.all([refresh(),inbox()]);deepLink()})
   window.addEventListener('hashchange',deepLink)
-  const interval=window.setInterval(()=>{commands.health().catch((e:unknown)=>disconnect(/denied|401|403/.test(String(e))?'denied':'unavailable'))},15000)
+  const interval=window.setInterval(()=>{commands.ledger().then(l=>warn(l.first_invalid)).catch(()=>{});commands.health().catch((e:unknown)=>disconnect(/denied|401|403/.test(String(e))?'denied':'unavailable'))},15000)
   return ()=>{clearInterval(interval);window.removeEventListener('hashchange',deepLink)}
  },[])
  const owner=(id:string)=>desk.cases.find(m=>m.id===id)?.title||'未命名事项'
  const reviewRows=(rows:Card[])=>rows.map(c=><button className="line" key={c.id} onClick={()=>open(c.id)}><div><b>{c.title}</b><small>{c.internal?'内部意见':'对外回复'} · 第 {c.version} 版 {c.target&&targetName(c.target)}</small></div><Tag color={c.state==='unknown'?'error':c.decision?'default':'blue'}>{states.get(c.state||c.decision)||'待复核'}</Tag><RightOutlined/></button>)
- const proposals=(rows:Proposal[])=>rows.map(a=><button className="line" key={a.id} onClick={()=>{setProposal(a);modify(a.changes);setConflict(false)}}><div><b>{owner(a.matter)}</b><small>{a.changes.progress} · {a.changes.next}</small></div><RightOutlined/></button>)
+ const proposals=(rows:Proposal[])=>rows.map(a=><button className="line" key={a.id} onClick={()=>{setProposal(a);modify(a.changes);setConflict(false);if(!desk.cases.some(c=>c.id===a.matter))void act(()=>relatedCase(a.matter))}}><div><b>{owner(a.matter)}</b><small>{a.changes.progress} · {a.changes.next}</small></div><RightOutlined/></button>)
  function mutateProposal(choice:string){
   if(!proposal)return
   void act(async()=>{
@@ -139,13 +191,13 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <span className="time">{fmt(l.at)}</span><RightOutlined/></button>)}{cursor&&<Button disabled={locked} onClick={()=>act(()=>inbox(filter,cursor))}>更多来件</Button>}</>
  async function triage(choice:string,respond=false){
   if(!letter)return
-  const r=await work({triage:{choice,source:letter.message.source,matter_id:choice==='create'?null:linkTitle||null,title:choice==='create'?title:desk.cases.find(c=>c.id===linkTitle)?.title||'',changes}})
+  const r=await work({triage:{choice,source:letter.message.source,matter_id:choice==='create'?null:linkTitle||null,title:choice==='create'?title:choices.find(c=>c.id===linkTitle)?.title||'',changes}})
   setLetter(undefined);setLetters(old=>old.filter(l=>!same(l.message.source,letter.message.source)))
   const latest=(await work('desk')).desk
   if(latest)setDesk(latest)
   if(choice==='propose'&&r.id){
    const created=latest?.proposals.find(item=>item.id===r.id)
-   if(created){setProposal(created);modify(created.changes);setConflict(false)}
+   if(created){if(!latest?.cases.some(c=>c.id===created.matter))await relatedCase(created.matter);setProposal(created);modify(created.changes);setConflict(false)}
   }
   if(r.id&&respond){pick(r.id);await dossier(r.id);target(letter.target);compose(true)}
  }
@@ -185,7 +237,7 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
     const fresh=(await work({letter:source})).letter
     if(fresh){
      setLetter(prev=>prev&&same(prev.message.source,source)?fresh:prev)
-     setLetters(list=>list.map(item=>same(item.message.source,source)?fresh:item).filter(item=>item.status===filter))
+     setLetters(list=>list.map(item=>same(item.message.source,source)?fresh:item).filter(item=>!filter||item.status===filter))
     }
    }
    if(current)await dossier(current)
@@ -215,55 +267,59 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  const issue=desk.reviews.filter(c=>c.state==='unknown')
  const todo=desk.reviews.filter(c=>!c.decision||(!c.internal&&bucket(c)===1))
  const selectedReviews=desk.reviews.filter(c=>bucket(c)===tab&&(!c.internal||!c.decision||tab===2))
- const brief=active&&<><div className="summary"><div><h2>{active.title}</h2><span>{active.progress||'待确认进展'} · {active.next||'待定下一步'}</span></div><strong>{active.due?'最早硬期限 '+fmt(active.due):'暂无硬期限'}</strong></div>
- <div className="bar"><Button type="primary" onClick={()=>startCompose()}>起草对外回复</Button><Button onClick={()=>{pick('');setSelected([]);pickFiles([]);label('')}}>全部事项</Button></div></>
+ const brief=active&&<><div className="summary"><div><h2>{active.title}</h2>{active.progress.length+active.next.length>240?<details><summary>{active.progress.slice(0,90)}… 展开进展及下一步</summary>{active.progress}<p>{active.next}</p></details>:<span>{active.progress||'待确认进展'} · {active.next||'待定下一步'}</span>}</div><strong>{active.due?'最早硬期限 '+fmt(active.due):'暂无硬期限'}</strong></div>
+ <div className="bar"><Button type="primary" disabled={active.state!=="open"} onClick={()=>startCompose()}>起草对外回复</Button><Button onClick={()=>{pick('');setSelected([]);pickFiles([]);label('')}}>全部事项</Button></div></>
  const saved=async(id:string)=>{await refresh();openCase(id)}
  const areas=[
  <div className="stack" key="day">
   <section><Deadlines act={act} busy={locked} owner={owner} open={openCase}/></section>
+  {attention&&<Alert type="warning" showIcon message="有来件需要人工介入，请核对附件或补充原件。" action={<Button onClick={()=>{dismiss();setNav(1);setFilter('attention');setLetters([]);setCursor('');void act(()=>inbox('attention'))}}>查看来件</Button>}/>}
   {issue.length>0&&<section className="warn"><h2>交付待核实</h2>{reviewRows(issue)}</section>}
   <div className="cols"><Queue title="待分诊来件" none={!letters.length}>{mail}</Queue>
-  <Queue title="待确认变更" none={!desk.proposals.length}>{proposals(desk.proposals)}</Queue></div>
+  <Queue title="待确认变更" none={!desk.proposals.length}>{proposals([...desk.proposals,...additional])}{moreProposals&&<Button onClick={()=>act(()=>loadProposals('',moreProposals))}>更多提案</Button>}</Queue></div>
   <Queue title="待复核与交付" none={!todo.length}>{reviewRows(todo)}</Queue>
  </div>,
  <section key="inbox"><div className="bar">{Array.from(filters,([k,v])=><Button type={filter===k?'primary':'text'} key={k} onClick={()=>{setFilter(k);setLetters([]);setCursor('');void act(()=>inbox(k))}}>{v}</Button>)}</div>
  {mail}{!letters.length&&!cursor&&!locked&&<p className="time">暂无{filters.get(filter)}来件</p>}</section>,
  <div className="stack" key="case">
+ <CaseBrowser visible={!active} fallback={desk.cases} open={openCase}/>
  {active?<><section>{brief}<div className="bar">{active.state==='open'?<CaseEditor item={active} done={saved}/>:<Tag>{active.state==='closed'?'已结案':active.state==='voided'?'已作废':'已归档'}</Tag>}<span>{[active.info.requester,active.info.counterparty,active.info.category,active.info.risk_level].filter(Boolean).join(' · ')}</span></div>{active.info.summary&&<p>{active.info.summary}</p>}<Lifecycle key={current} item={active} changed={async()=>{await dossier(current);await refresh()}}/></section>
  <Files key={current} picks={picks} pick={pickFiles} item={active} files={data?.files||[]} done={async()=>{await dossier(current);await refresh()}}/><section><h2>行动清单</h2><div className="bar"><Input aria-label="行动内容" placeholder="下一项行动" value={action} onChange={e=>label(e.target.value)}/><Button disabled={!action.trim()||active.state!=='open'} onClick={()=>actionCall('add','',action)}>新增行动</Button></div>
  {data?.actions.map(a=><div className="row scopes" key={a.id}><div><b>{a.label}</b>　{a.state==='cancelled'?'已取消':a.state==='done'?'已完成':a.state==='blocked'?'等待前置行动':'进行中'}<small>{a.planned_at&&'计划 '+fmt(a.planned_at)} {a.requires.map(i=><Button key={i} onClick={()=>actionCall('remove',a.id,i)}>解除前置 · {data.actions.find(x=>x.id===i)?.label}</Button>)}</small></div>
  {active.state==='open'&&!['done','cancelled'].includes(a.state)&&<><ActionTools a={a} call={actionCall}/><Select aria-label="确认优先级" options={['高','中','低'].map((v,i)=>({value:i+1,label:v+'优先级'}))} value={a.priority} onChange={x=>actionCall('priority',a.id,String(x))}/>
  <Select aria-label="增加前置行动" placeholder="增加前置" value={null} options={data.actions.filter(b=>b!==a&&!['done','cancelled'].includes(b.state)&&!a.requires.includes(b.id)).map(b=>({label:b.label,value:b.id}))} onChange={x=>actionCall('depend',a.id,String(x))}/>
  <Button onClick={()=>actionCall(a.state==='blocked'?'resume':'done',a.id)}>{a.state==='blocked'?'恢复行动':'完成'}</Button></>}</div>)}</section>
- <section><h2>材料与附件</h2>{!data?.letters.length&&<p className="time">暂无已关联材料</p>}{data?.letters.map(l=><div className="hit" key={JSON.stringify(l.message.source)}><b>{l.target.name}</b><p>{l.message.body}</p>{material(l)}
+ <section><h2>材料与附件</h2>
+ {letterPages.length>1&&<Button disabled={locked} onClick={()=>act(async()=>{await dossier(current,letterPages.slice(0,-1))})}>上一页材料</Button>}
+ {later&&<Button disabled={locked} onClick={()=>act(async()=>{await dossier(current,[...letterPages,later])})}>下一页材料</Button>}{!data?.letters.length&&<p className="time">暂无已关联材料</p>}{data?.letters.map(l=><div className="hit" key={JSON.stringify(l.message.source)}><b>{l.target.name}</b><p>{l.message.body}</p>{material(l)}
  <Checkbox checked={selected.some(x=>same(x,l.message.source))} onChange={e=>{const on=e.target.checked;void act(async()=>{if(on&&l.old&&!(await spot(l.message.source)))return;setSelected(old=>{const other=old.filter(x=>!same(x,l.message.source));return on?[...other,l.message.source]:other})})}}>{l.old?'已核对原消息现状，纳入分析':'纳入本次分析'}</Checkbox></div>)}</section>
- <section><h2>待确认变更</h2>{proposals(desk.proposals.filter(m=>m.matter===active.id))}</section>
- <section><h2>内部意见与外发稿</h2>{reviewRows(desk.reviews.filter(c=>c.matter===active.id))}</section></>:
- <section><h2>全部事项</h2>{!desk.cases.length&&<p className="time">暂无事项。点击上方「新建事项」或从收件立案。</p>}{desk.cases.map(c=><button className="line" onClick={()=>openCase(c.id)} key={c.id}><div><b>{c.title||'未命名事项'}</b><small>{[c.info.counterparty,c.info.requester,c.info.category,c.info.risk_level].filter(Boolean).join(' · ')}</small><small>{c.progress||'待跟进'} · {c.next||'待定下一步'}</small></div>{c.due&&fmt(c.due)}<RightOutlined/></button>)}</section>}
+ <section><h2>待确认变更</h2>{proposals(caseProposals)}{moreProposals&&<Button onClick={()=>act(()=>loadProposals(active.id,moreProposals))}>更多提案</Button>}</section>
+ <section><h2>内部意见与外发稿</h2><Reviews key={active.id} matter={active.id} fallback={desk.reviews.filter(c=>c.matter===active.id)} render={reviewRows} empty="暂无复核包"/></section></>:null}
  <section><Workspace key={current} picks={picks} updateMessages={setSelected} updatePicks={pickFiles} library={false} matter={active?.title} matterId={active?.id} selected={selected} {...{live,messages,disconnect,refresh,onOpen:open}}/></section>
  </div>,
  <section key="review"><div className="bar">{buckets.map((t,i)=><Button key={t} type={tab===i?'primary':'text'} onClick={()=>setTab(i)}>{t}</Button>)}</div>
- {reviewRows(selectedReviews)}{!selectedReviews.length&&<p className="time">暂无{buckets[tab]}记录</p>}
+ <Reviews key={tab} bucket={String(tab)} fallback={selectedReviews} render={reviewRows} empty={'暂无'+buckets[tab]+'记录'}/>
  <div className="bar"><Input placeholder="输入复核编号直达" aria-label="复核编号" value={deep} onChange={e=>setDeep(e.target.value)}/><Button disabled={!deep} onClick={()=>open(deep)}>打开复核包</Button></div></section>,
  <section key="library"><Workspace library {...{live,messages,disconnect,refresh,onOpen:open}}/></section>
  ]
  const navigation=<nav><strong>法务工作台</strong>{entries.map((item,i)=>{const Icon=icons[i];return <button key={item} aria-current={i===nav?'page':undefined} onClick={()=>go(i)}><Icon/>{item}</button>})}<button onClick={()=>{setMenu(false);setSettings(true)}}><SettingOutlined/>设置与诊断</button></nav>
  return <div className="shell"><aside>{navigation}</aside>
  <main><header><Button className="mobile" icon={<MenuOutlined/>} aria-label="打开导航" onClick={()=>setMenu(true)}/><h1>{entries[nav]}</h1>{(nav===0||nav===2)&&<CaseEditor done={saved}/>}<span className="time">{new Date().toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'})}</span><Button aria-label="刷新工作台" icon={<ReloadOutlined/>} loading={locked} onClick={()=>go(nav)}/></header>
+ {alarm!=null&&<Alert banner type="error" showIcon message={'审计账本第 '+alarm+' 条校验异常，请暂停写入与交付。保留原始数据，只读核对备份及签名检查点，并在设置中重新检查。'}/>}
  {errorView}{(nav===2||nav===3)&&<div className="export-action"><Redline key={nav+current} matter={active?.id} files={data?.files} act={act} busy={locked} errors={errorView}/></div>}{areas[nav]}</main>
  <Drawer title="导航" width={260} placement="left" open={menu} destroyOnHidden onClose={()=>setMenu(false)}>{navigation}</Drawer>
- <Drawer title="设置与诊断" width={680} destroyOnHidden open={settings} onClose={()=>{setSettings(false);void act(async()=>{await refresh();if(nav<2)await inbox(filter);if(current)await dossier(current)})}}>
+ <Drawer title="设置与诊断" width={680} destroyOnHidden open={settings} onClose={()=>{setSettings(false);void act(async()=>{await refresh();if(current)await dossier(current)})}}>
  {errorView}{status}{settings&&<Preservation act={act} busy={locked}/>}<h2>材料与运行方式</h2><p>{live?'已启用外部 Codex，逐次预览后发送':'离线回放，不向外部发送材料'} · {desk.api?'飞书接口需另验发信权限':'飞书接口发送已关闭'}</p>
- <h2>飞书个人接入</h2><Personal busy={locked} act={act} clear={()=>{setLetters([]);setSelected([]);pickFiles([]);setData(undefined);setDesk({cases:[],reviews:[],proposals:[],api:false})}} select={(source,m,explicit)=>{dismiss();setNav(2);void act(async()=>{const result=(await work('desk')).desk;if(result){setDesk(result);const id=explicit||result.cases.find(c=>c.title===m)?.id;if(id){pick(id);await dossier(id);setSelected([source])}}})}}/></Drawer>
+ <h2>飞书个人接入</h2><Personal busy={locked} act={act} clear={()=>{setLetters([]);setSelected([]);pickFiles([]);setData(undefined);setDesk({cases:[],reviews:[],proposals:[],api:false})}} select={(source,m,explicit)=>{dismiss();setNav(2);void act(async()=>{const result=(await work('desk')).desk;if(result){setDesk(result);const id=explicit||await findLinked(m);if(id){pick(id);await dossier(id);setSelected([source])}}})}}/></Drawer>
  <Drawer title="来件分诊" width={540} open={!!letter} destroyOnHidden onClose={()=>setLetter(undefined)}>
  {letter&&<div className="fields">{errorView}<strong>{targetName(letter.target)}</strong><div className="hit">{letter.message.body}</div>{material(letter)}
  {letter.matter?<Button onClick={()=>openCase(letter.matter!)}>查看关联事项</Button>:letter.status!=='processed'&&letter.status!=='ignored'&&<>
  <label>事项名称<Input aria-label="事项名称" value={title} onChange={e=>name(e.target.value)} placeholder="为新事项命名"/></label>
  <div className="bar"><Button disabled={locked||!title.trim()} type="primary" onClick={()=>act(()=>triage('create',true))}>立案并起草回复</Button><Button disabled={locked||!title.trim()} onClick={()=>act(()=>triage('create'))}>确认立案</Button></div>
  {desk.cases.length>0&&<><b>或选择已有事项</b><div className="bar">{desk.cases.slice(0,3).map(c=><Button key={c.id} className="pick-case" aria-pressed={linkTitle===c.id} type={linkTitle===c.id?'primary':'default'} onClick={()=>linkTo(c.id)}>{desk.cases.filter(x=>x.title===c.title).length>1?caseLabel(c):c.title}</Button>)}</div>
- {desk.cases.length>3&&<Select showSearch placeholder="搜索所有事项" aria-label="已有事项" value={linkTitle||undefined} options={desk.cases.map(c=>({label:caseLabel(c),value:c.id}))} onChange={linkTo}/>}
- <Button disabled={locked||!desk.cases.some(c=>c.id===linkTitle)} onClick={()=>act(()=>triage('link'))}>关联已有事项</Button>
- <Fields value={changes} onChange={modify}/><Button disabled={locked||!desk.cases.some(c=>c.id===linkTitle)||!(changes.progress.trim()||changes.next.trim())} onClick={()=>act(()=>triage('propose'))}>生成变更提案</Button></>}
+ {desk.cases.length>3&&<Select showSearch placeholder="搜索所有事项" aria-label="已有事项" value={linkTitle||undefined} filterOption={false} onSearch={q=>act(()=>lookupCases(q))} options={choices.map(c=>({label:caseLabel(c),value:c.id}))} onChange={linkTo}/>}
+ <Button disabled={locked||!choices.some(c=>c.id===linkTitle)} onClick={()=>act(()=>triage('link'))}>关联已有事项</Button>
+ <Fields value={changes} onChange={modify}/><Button disabled={locked||!choices.some(c=>c.id===linkTitle)||!(changes.progress.trim()||changes.next.trim())} onClick={()=>act(()=>triage('propose'))}>生成变更提案</Button></>}
  <div className="bar"><Button onClick={()=>act(()=>triage('read'))}>知悉</Button><Button onClick={()=>act(()=>triage('ignore'))}>忽略</Button></div></>}</div>}</Drawer>
  <Modal title="确认事项变更" open={!!proposal} footer={null} onCancel={()=>setProposal(undefined)} destroyOnHidden>
  {proposal&&<div className="fields">{errorView}<b>{activeProposal?.title}</b>
@@ -278,6 +334,8 @@ export function Workbench({status,live,messages,disconnect}:{status:ReactNode,li
  <Select aria-label="唯一收件目标" placeholder="选择唯一收件目标" value={recipient?JSON.stringify(recipient.source):undefined} options={data?.letters.map(l=>({value:JSON.stringify(l.message.source),label:targetName(l.target)+' · '+l.message.body.slice(0,30)}))} onChange={id=>target(data?.letters.find(l=>JSON.stringify(l.message.source)===id)?.target)}/>}
  {exports.length>0&&<Select allowClear aria-label="绑定红线副本" placeholder="绑定已核验的红线副本（仅手动交付）" value={copy?.export_id} options={exports.map(f=>({value:f.export_id,label:f.name+' · '+f.hash.slice(0,10)+' · 跳过 '+f.skipped+' 处'}))} onChange={id=>{const f=exports.find(x=>x.export_id===id);bindCopy(f?{export_id:id,hash:f.hash}:undefined)}}/>}
  {recipient&&<strong>{targetName(recipient)}</strong>}{parent&&<p>继承原意见的引用和缺失材料，请逐项核对后另行批准。</p>}
+ {later&& !local&&<Button onClick={()=>act(async()=>{target(undefined);await dossier(current,[...letterPages,later])})}>下一页飞书目标</Button>}
+ {letterPages.length>1&&!local&&<Button onClick={()=>act(async()=>{target(undefined);await dossier(current,letterPages.slice(0,-1))})}>上一页飞书目标</Button>}
  <Input.TextArea aria-label="外发正文" rows={6} placeholder="仅填入准备对外发送的正文" value={reply} onChange={e=>setReply(e.target.value)}/></div>
  </Modal>
  <Drawer width={690} title={p?.internal?'内部意见复核':'外发稿复核与交付'} open={!!packet} onClose={closePacket} destroyOnHidden>

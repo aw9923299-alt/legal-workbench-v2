@@ -1,6 +1,6 @@
 import { useEffect,useRef, useState, type ReactNode } from 'react';
 import type {Impact, PageImage, Hit_Serialize as Hit} from './bindings';
-import type { Preview, SourceRef,SourceRange,Segment,FilePick } from './bindings';
+import type { BatchItem as ImportedFile,Preview, SourceRef,SourceRange,Segment,FilePick } from './bindings';
 import { Alert, Checkbox, Modal, Button, Drawer, Empty, Input, Select, Spin, Tabs, Tag } from 'antd';
 import { commands, type Category, type Stage, type Fault as ApiFault, type Role, type AuthorityPool,
   type Version_Serialize as Version, type Metadata_Serialize as Metadata, type Matches_Serialize as Matches,
@@ -132,6 +132,12 @@ export function EvidenceDrawer({hit,excerpt,page,close}:{hit?:Hit,excerpt?:Excer
 export function Workspace({library,live,messages,disconnect,matter='',matterId,selected=[],picks=[],updateMessages,updatePicks,onOpen,refresh}:{
   library:boolean,live:boolean,messages:Record<Fault,string>,disconnect:(f:Fault)=>void,matter?:string,matterId?:string,selected?:SourceRef[],picks?:FilePick[],updateMessages?:(q:SourceRef[])=>void,updatePicks?:(q:FilePick[])=>void,onOpen:(id:string)=>void,refresh:()=>Promise<void>
 }) {
+ const [counts,total]=useState<[string,number][]>([])
+ const [dir,choose]=useState(''),[folders,dirs]=useState<string[]>([]),[entries,files]=useState<string[]>([]),[results,done]=useState<ImportedFile[]>([])
+ async function previewDir(sub:string){
+  const r=await commands.work({preview_import_dir:sub})
+  if(typeof r==='object'&&r.directory){if(sub)files(r.directory);else dirs(r.directory)}
+ }
  const [group,setGroup]=useState('待核资料');
  const [hit,setHit]=useState<Hit>();
  const [page,setPage]=useState<PageImage|null>();
@@ -181,9 +187,9 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
       else setError(messages[fault]);
     } finally { pending.current=false;setBusy(false); }
   }
-  async function list(next:string|null=null) {
+  async function list(next:string|null=null,selectedGroup=group) {
     if(!next){setUses(undefined);setVersions([]);setMatches(undefined);setCursor(null)}
-    const p=await commands.listKnowledgeVersions({cursor:next,limit:25});
+    const p=await commands.listKnowledgeVersions({cursor:next,limit:25,group:selectedGroup});total(p.counts);
     setVersions(old=>next?[...old,...p.items]:p.items);setCursor(p.next_cursor)
   }
   async function changed(promise:Promise<Change>) {
@@ -196,15 +202,20 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
     void act(async()=>setDetail(await commands.getOpinionDetail(artifactId)));
   }
   const alert=error&&<Alert type="error" showIcon message={error}/>;
-  const visible=versions.filter(v=>group===(v.superseded||v.meta.pool==='historical_only'||(v.meta.pool==='verified_current'&&!v.current)?'历史废止':v.current?'现行有效':v.meta.category==='contract_template'?'模板':v.meta.category==='internal_precedent'?'内部先例':'待核资料'));
+  const visible=versions
   const knowledge=<div className="panel">
-    <div className="bar">{['现行有效','待核资料','模板','内部先例','历史废止'].map(g=><Button key={g} type={group===g?'primary':'text'} onClick={()=>setGroup(g)}>{g}</Button>)}</div>
+    <div className="bar">{['现行有效','待核资料','模板','内部先例','历史废止'].map(g=><Button key={g} type={group===g?'primary':'text'} disabled={busy} onClick={()=>{setGroup(g);void act(()=>list(null,g))}}><span>{g}</span><span className="group-count">{counts.find(([label])=>g===label)?.[1]||0}</span></Button>)}</div>
     <p className="time">将 MD、TXT、DOCX、PDF、PNG、JPG 或 HEIC 放入 vault/workspace/dropzone/，输入完整文件名。新版本默认待核。</p>
     <div className="bar">
       <Input aria-label="文件名" value={file} onChange={e=>setFile(e.target.value)} placeholder="例如 01-合作与采购合同审查规范.md"/>
       <Button type="primary" disabled={!file.trim()||busy} onClick={()=>act(()=>changed(commands.importDropzoneFile(file)))}>导入文件</Button>
       <Button disabled={busy} onClick={()=>act(list)}>刷新列表</Button>
     </div>
+    <details><summary>批量导入目录</summary><p>选择 dropzone 下的一级目录，预览后按文件导入。不递归，单件失败可重试。</p>
+    <div className="bar"><Button onClick={()=>act(()=>previewDir(''))}>列出目录</Button>
+    <Select aria-label="知识目录" value={dir||undefined} placeholder="选择目录" options={folders.map(value=>({value,label:value}))} onChange={sub=>{choose(sub);done([]);files([]);void act(()=>previewDir(sub))}}/>
+    <Button disabled={!dir||!entries.length||busy} onClick={()=>act(async()=>{done(await commands.importDir(dir));await list()})}>确认导入 {entries.length} 件</Button></div>
+    {results.length?results.map(r=><p key={r.filename}>{r.filename} · {r.error?'未导入，检查格式或权限后重试':'已入库'}</p>):entries.map(s=><p key={s}>{s}</p>)}</details>
     {change&&<Alert type={change.impacted.length?'warning':'success'} showIcon message={
       <>{change.version.title} · 已保存，关联 {change.impacted.length} 份内部意见
         {change.impacted.map(i=><Button type="link" key={i.artifact_id} onClick={()=>onOpen(i.package_id)}>复核 {i.artifact_id.slice(3,11)}</Button>)}</>}/>}
@@ -277,7 +288,7 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
          const other=ranges.filter(x=>x.key!==c.key)
          const range=r??{key:c.key,start:1,end:c.total,omit:false}
          const missing=c.included?[c.start>1?'1–'+(c.start-1):'',c.end<c.total?(c.end+1)+'–'+c.total:''].filter(Boolean).join('、'):c.total?'1–'+c.total:'未知'
-         return <div className="hit" key={c.key}><strong>{c.name}</strong>
+         return <div className="hit" key={c.key}><strong>{c.name}</strong>{c.parent_key&&<small>来自消息 {preview.coverage.find(v=>v.key===c.parent_key)?.name}</small>}
           {c.message?<p>{c.message.scope} · 修订 {c.message.revision}　{c.summary}</p>:<p>{c.included}/{c.total} 段（{c.total?Math.floor(c.included*100/c.total):0}%）　未覆盖 {missing||'无'}　{c.excluded}</p>}
           <div className="bar">
           {c.total>0&&(!c.excluded||c.excluded.includes('预算')||r?.omit)&&<>
@@ -287,7 +298,8 @@ export function Workspace({library,live,messages,disconnect,matter='',matterId,s
           <Button disabled={busy||range.start<1||range.end<range.start||range.end>c.total} onClick={()=>act(()=>renew([...other,{...range,omit:false}]))}>指定范围并重新预览</Button>
           <Button disabled={busy} onClick={()=>act(()=>renew(other))}>恢复全文</Button></>}</>}
           <Button disabled={busy} onClick={()=>act(async()=>{
-           if(c.message){const msgs=selected.filter(s=>s.message!==c.message?.message||s.scope!==c.message.scope||s.revision!==c.message.revision);updateMessages?.(msgs);await renew([],msgs)}
+           if(c.message){const msgs=selected.filter(s=>s.message!==c.message?.message||s.scope!==c.message.scope||s.revision!==c.message.revision);const children=new Set(preview.coverage.filter(v=>v.parent_key===c.key).map(v=>v.key))
+             updateMessages?.(msgs);await renew(other.filter(v=>!children.has(v.key)),msgs)}
            else if(picks.some(p=>p.file_id===c.key)){const files=picks.filter(p=>p.file_id!==c.key);updatePicks?.(files);await renew(other,selected,files)}
            else await renew([...other,{...range,omit:true}])
           })}>移出本次</Button></div>

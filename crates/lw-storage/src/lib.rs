@@ -6,12 +6,14 @@ const M5: &[&str] = &[
     include_str!("../migrations/0007_m5_manifest_coverage_and_consistency.sql"),
     include_str!("../migrations/0008_m5_deadlines_and_case_lifecycle.sql"),
     include_str!("../migrations/0009_m5_deliverables_and_handoff.sql"),
+    include_str!("../migrations/0010_m5_search_pagination_and_register.sql"),
 ];
 pub const SCHEMA: u32 = 5 + M5.len() as u32;
 mod backup;
 mod checkpoint;
 mod dispatch;
 mod redline;
+mod register;
 mod work;
 pub use dispatch::Dispatch;
 mod deadlines;
@@ -94,6 +96,9 @@ pub struct Store {
 }
 impl Store {
     pub async fn open(path: &Path, now: i64) -> Result<Self> {
+        Self::open_through(path, now, SCHEMA).await
+    }
+    async fn open_through(path: &Path, now: i64, target: u32) -> Result<Self> {
         let f = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -202,7 +207,7 @@ impl Store {
             }
         }
         m4.commit().await?;
-        for (i, sql) in M5.iter().enumerate() {
+        for (i, sql) in M5.iter().take((target - 5) as usize).enumerate() {
             let mut tx = writer.begin_with("BEGIN IMMEDIATE").await?;
             let v = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
                 .fetch_one(&mut *tx)
@@ -243,16 +248,19 @@ impl Store {
             writer: Mutex::new(writer),
             readers,
         };
-        db.health().await?;
+        db.check_schema(target).await?;
         Ok(db)
     }
     pub async fn verify_audit_ledger(&self) -> Result<Ledger> {
         self.verify_ledger().await
     }
     pub async fn health(&self) -> Result<()> {
+        self.check_schema(SCHEMA).await
+    }
+    async fn check_schema(&self, target: u32) -> Result<()> {
         let (mode,version,ro):(String,i64,i64)=sqlx::query_as("SELECT journal_mode,user_version,query_only FROM pragma_journal_mode,pragma_user_version,pragma_query_only")
             .fetch_one(&self.readers).await?;
-        if mode != "wal" || version != i64::from(SCHEMA) || ro != 1 {
+        if mode != "wal" || version != i64::from(target) || ro != 1 {
             return Err(Error::Invalid);
         }
         Ok(())

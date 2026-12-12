@@ -38,7 +38,7 @@ page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
 try{
  await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:1429/')?r.continue():r.abort())
- await page.exposeFunction('ipc',async(cmd,p)=>uds(cmd,cmd==='get_citation_excerpt'?{artifact_id:p.artifactId,chunk_id:p.chunkId}:p?Object.values(p)[0]:undefined))
+ await page.exposeFunction('ipc',async(cmd,p)=>cmd==='dropped_file'?null:uds(cmd,cmd==='get_citation_excerpt'?{artifact_id:p.artifactId,chunk_id:p.chunkId}:p?Object.values(p)[0]:undefined))
  await page.addInitScript(()=>{
   window.__TAURI_INTERNALS__={invoke:(cmd,p)=>window.ipc(cmd,p)}
   window.count={clicks:0,pages:0}

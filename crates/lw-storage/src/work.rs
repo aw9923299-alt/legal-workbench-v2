@@ -141,42 +141,9 @@ impl Store {
     }
     pub async fn desk(&self, api: bool) -> Result<Desk> {
         let mut t = self.readers.begin().await?;
-        let rows=sqlx::query("SELECT *,json_extract(confirmed_fields,'$.progress') progress,json_extract(confirmed_fields,'$.next') nxt,(SELECT min(due_at) FROM deadlines WHERE active=1 AND kind='hard' AND matter_id=m.id) due FROM legal_matters m WHERE owner='self' ORDER BY rowid DESC").fetch_all(&mut *t).await?;
-        let mut cases = vec![];
-        for r in rows {
-            cases.push(Case {
-                info: cases::info(&r)?,
-                intake_at: r
-                    .try_get::<Option<i64>, _>("intake_at")?
-                    .map(|n| n.to_string()),
-                updated_at: r
-                    .try_get::<Option<i64>, _>("updated_at")?
-                    .map(|n| n.to_string()),
-                id: r.try_get("id")?,
-                title: r.try_get("title")?,
-                state: r.try_get("state")?,
-                version: r.try_get("version")?,
-                progress: r
-                    .try_get::<Option<String>, _>("progress")?
-                    .unwrap_or_default(),
-                next: r.try_get::<Option<String>, _>("nxt")?.unwrap_or_default(),
-                due: r.try_get::<Option<i64>, _>("due")?.map(|x| x.to_string()),
-            })
-        }
-        let mut proposals = vec![];
-        for r in
-            sqlx::query("SELECT * FROM matter_update_proposals WHERE state='pending' ORDER BY id")
-                .fetch_all(&mut *t)
-                .await?
-        {
-            proposals.push(Proposal {
-                id: r.try_get("id")?,
-                matter: r.try_get("matter_id")?,
-                changes: serde_json::from_str(r.try_get("changes")?)?,
-                base: r.try_get("base_version")?,
-                version: r.try_get("version")?,
-            })
-        }
+        let (cases, _) =
+            super::register::batch(&mut t, &super::register::all(), "", None, 8).await?;
+        let (proposals, _) = proposal_page(&mut t, "", "").await?;
         Ok(Desk {
             cases,
             reviews: dispatch::cards(&mut t, None).await?,
@@ -187,36 +154,47 @@ impl Store {
     pub async fn inbox(&self, filter: &str, cursor: &str, now: i64) -> Result<Report> {
         let mut t = self.readers.begin().await?;
         let rows=sqlx::query("WITH inbox AS (SELECT mc.*,coalesce(t.status,CASE WHEN EXISTS(SELECT 1 FROM message_attachments a WHERE a.identity_id=mc.identity_id AND a.message_id=mc.message_id AND a.revision=mc.revision AND download_state!='ready') THEN 'attention' ELSE 'pending' END) bucket,printf('%020d',mc.source_time)||':'||mc.scope_id||':'||mc.message_id AS k FROM message_content mc JOIN sync_scopes sc USING(scope_id,identity_id) JOIN identities i USING(identity_id) JOIN messages r USING(identity_id,message_id,revision) LEFT JOIN triage t USING(identity_id,message_id,revision) WHERE i.state='active' AND sc.state='allowed' AND r.recalled_at IS NULL AND mc.revision=(SELECT max(revision) FROM messages v WHERE v.identity_id=mc.identity_id AND v.message_id=mc.message_id) AND NOT EXISTS(SELECT 1 FROM message_tombstones b WHERE b.identity_id=mc.identity_id AND b.message_id IN(mc.message_id,mc.root_id,mc.parent_id))) SELECT * FROM inbox WHERE (?1='' OR bucket=?1) AND (?2='' OR k<?2) ORDER BY k DESC LIMIT 21").bind(filter).bind(cursor).fetch_all(&mut *t).await?;
-        let next = if rows.len() > 20 {
+        let mut next = if rows.len() > 20 {
             rows[19].try_get("k")?
         } else {
             String::new()
         };
         let mut items = vec![];
-        for r in rows.iter().take(20) {
+        let mut bytes = 0;
+        for (i, r) in rows.iter().take(20).enumerate() {
             let s = SourceRef {
                 scope: r.try_get("scope_id")?,
                 message: r.try_get("message_id")?,
                 revision: r.try_get("revision")?,
             };
-            items.push(letter(&mut t, &s, None, now).await?)
+            let l = letter(&mut t, &s, None, now).await?;
+            bytes += serde_json::to_vec(&l)?.len();
+            if bytes > 1500000 {
+                if i == 0 {
+                    return Err(Error::Input);
+                }
+                next = rows[i - 1].try_get("k")?;
+                break;
+            }
+            items.push(l)
         }
         Ok(Report::Inbox { items, next })
     }
     pub async fn dossier(&self, id: &str, now: i64) -> Result<Dossier> {
         let mut t = self.readers.begin().await?;
         let mut actions = vec![];
-        let mut letters = vec![];
+        let item = super::register::batch(&mut t, &super::register::all(), "", Some(id), 1)
+            .await?
+            .0
+            .pop();
         for r in sqlx::query("SELECT *,(SELECT json_group_array(requires) FROM work_item_dependencies WHERE item=w.id) deps FROM work_items w WHERE matter_id=? ORDER BY priority,id").bind(id).fetch_all(&mut *t).await?{
  actions.push(ActionItem{planned_at:r.try_get::<Option<i64>,_>("planned_at")?.map(|x|x.to_string()),id:r.try_get("id")?,label:r.try_get("label")?,state:r.try_get("state")?,priority:r.try_get("priority")?,requires:serde_json::from_str(r.try_get("deps")?)?})}
-        for r in sqlx::query("SELECT DISTINCT scope_id,message_id,revision FROM evidence_links JOIN message_content USING(identity_id,message_id,revision) WHERE matter_id=? ORDER BY revision DESC,message_id").bind(id).fetch_all(&mut *t).await?{
- let s=SourceRef{scope:r.try_get("scope_id")?,message:r.try_get("message_id")?,revision:r.try_get("revision")?};
- match letter(&mut t,&s,Some(id),now).await{Ok(l)=>letters.push(l),Err(Error::Denied)=>(),Err(e)=>return Err(e)}
- }
+        let _ = now;
         Ok(Dossier {
+            item,
             files: cases::files(&mut t, id).await?,
             actions,
-            letters,
+            letters: vec![],
         })
     }
     pub async fn change(&self, work: &Work, now: i64) -> Result<Report> {
@@ -326,7 +304,7 @@ impl Store {
                             }
                         }
                         require(n > 0)?;
-                        sqlx::query("UPDATE legal_matters SET version=version+1,confirmed_fields=json_patch(confirmed_fields,?) WHERE id=? AND version=?").bind(patch.to_string()).bind(&matter).bind(base).execute(&mut *t).await?;
+                        sqlx::query("UPDATE legal_matters SET version=version+1,confirmed_fields=json_patch(confirmed_fields,?),updated_at=? WHERE id=? AND version=?").bind(patch.to_string()).bind(now).bind(&matter).bind(base).execute(&mut *t).await?;
                         if n == 2 {
                             "approved"
                         } else {
@@ -464,5 +442,37 @@ impl Store {
         .await?;
         t.commit().await?;
         Ok(result)
+    }
+}
+
+async fn proposal_page(t: &mut Db, id: &str, after: &str) -> Result<(Vec<Proposal>, String)> {
+    let mut proposals = vec![];
+    for r in sqlx::query(
+            "SELECT * FROM matter_update_proposals WHERE state='pending' AND (?1='' OR matter_id=?1) AND (?2='' OR id<?2) ORDER BY id DESC LIMIT 13",
+        )
+        .bind(id).bind(after).fetch_all(&mut *t)
+        .await?
+        {
+            proposals.push(Proposal {
+                id: r.try_get("id")?,
+                matter: r.try_get("matter_id")?,
+                changes: serde_json::from_str(r.try_get("changes")?)?,
+                base: r.try_get("base_version")?,
+                version: r.try_get("version")?,
+            })
+        }
+
+    let next = if proposals.len() > 12 {
+        proposals.pop();
+        proposals[11].id.clone()
+    } else {
+        String::new()
+    };
+    Ok((proposals, next))
+}
+impl Store {
+    pub async fn proposals(&self, id: &str, after: &str) -> Result<Report> {
+        let (items, next) = proposal_page(&mut *self.readers.acquire().await?, id, after).await?;
+        Ok(Report::Proposals { items, next })
     }
 }

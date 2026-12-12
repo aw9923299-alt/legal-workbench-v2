@@ -152,3 +152,26 @@ small{font-size:13px;color:#56657b;line-height:1.65}
 .preservation .compare p{margin:8px 0}
 .preservation del{color:#a53832}
 .preservation ins{color:#126958;margin-left:5px}
+
+/* Long legal names must wrap inside the grid, including the mid-width sidebar. */
+.shell .row,.shell .heading,.shell header,.shell .bar{flex-wrap:wrap}
+.shell .row>*,.shell .bar>*,.shell .summary>*,.shell .heading>*,.ant-modal-body .bar>*{min-width:0;max-width:100%}
+.shell .row .ant-btn-link,.shell .ant-btn-link>span,.shell .row .ant-btn>span,.ant-modal-body .ant-btn>span,.ant-drawer-body .ant-btn>span{
+ white-space:normal;overflow-wrap:anywhere;text-align:left;min-width:0;max-width:100%;height:auto
+}
+.shell .row .ant-btn-link{display:flex;justify-content:flex-start;padding-inline:0}
+.shell .row .ant-btn-link span{display:block}
+.shell .row.scopes>div:first-child{flex-basis:100%}
+.shell .row .ant-select{max-width:100%}
+.shell .panel .row{align-items:flex-start}
+.shell .summary h2,.shell .hit p,.shell .ant-tag,.ant-modal-body .ant-tag,.ant-drawer-body .ant-tag{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.shell .hit p{max-height:15rem;overflow:auto}
+.group-count{font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ .shell .row>div{flex-basis:100%}.shell header .time{margin-left:0}
+ .shell .bar .ant-select,.shell .bar .ant-input{max-width:100%}
+ .ant-modal-body .bar{flex-wrap:wrap}
+}
+.preservation .source-list{max-height:32vh;overflow:auto;user-select:text;-webkit-user-select:text;padding:8px}
+.preservation .redline-summary{position:sticky;bottom:0;z-index:2;flex-wrap:wrap;background:white;padding:10px 0;border-top:1px solid #e6ebef}
+.preservation .bar label{white-space:nowrap}

@@ -128,8 +128,26 @@ value!(Proposal {
     version: u32
 });
 value!(Card{id:String,matter:String,title:String,internal:bool,artifact:String,decision:String,state:String,comm:Option<String>,mode:Option<String>,derived:Option<String>,target:Option<Recipient>,version:u32});
+value!(CaseFilter {
+    query: String,
+    category: String,
+    risk: String,
+    state: String,
+    start: String,
+    end: String
+});
+value!(Register {
+    handle: String,
+    hash: String,
+    total: u32,
+    series: u32,
+    rounds: u32,
+    responded: u32,
+    unanswered: u32,
+    unknown: u32
+});
 value!(Desk{cases:Vec<Case>,reviews:Vec<Card>,proposals:Vec<Proposal>,api:bool});
-value!(Dossier{files:Vec<CaseFile>,actions:Vec<ActionItem>,letters:Vec<Letter>});
+value!(Dossier{item:Option<Case>,files:Vec<CaseFile>,actions:Vec<ActionItem>,letters:Vec<Letter>});
 value!(Packet{successor:bool,dispatched_at:Option<String>,auth_method:Option<String>,archive:bool,copy:Option<DeliveryCopy>,card:Card,original:String,body:String,digest:String,reason:String,actor:String,at:String,source:Option<Detail>,valid:bool,old:bool,note:String});
 value!(ManualTarget {
     channel: String,
@@ -164,6 +182,29 @@ value!(Verdict {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Work {
+    ListProposals {
+        matter_id: String,
+        cursor: String,
+    },
+    ListCases {
+        filter: CaseFilter,
+        cursor: String,
+    },
+    ListCaseLetters {
+        matter_id: String,
+        cursor: String,
+    },
+    ListReviews {
+        matter_id: String,
+        bucket: String,
+        cursor: String,
+    },
+    ExportRegister {
+        filter: CaseFilter,
+        format: String,
+        redact: bool,
+    },
+    PreviewImportDir(String),
     ListCaseExports(String),
     SaveDeliveryCopy {
         export_id: String,
@@ -293,11 +334,17 @@ pub enum Work {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
+    Proposals { items: Vec<Proposal>, next: String },
+    Cases { items: Vec<Case>, next: String },
+    Reviews { items: Vec<Card>, next: String },
+    Letters { items: Vec<Letter>, next: String },
+    Register(Register),
+    Directory(Vec<String>),
     Exports(Vec<CaseExport>),
     Timeline(Vec<Milestone>),
     Desk(Desk),
     Segments(Vec<Segment>),
-    Case(Dossier),
+    Case(Box<Dossier>),
     Letter(Box<Letter>),
     Inbox { items: Vec<Letter>, next: String },
     Id(String),
